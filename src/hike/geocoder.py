@@ -1,0 +1,178 @@
+# Place search through the Nominatim geocoding service (requirement F2).
+#
+# Nominatim usage policy: explicit User-Agent, at most one request per
+# second, no search-as-you-type. Searches run only on explicit request.
+
+import threading
+import time
+from dataclasses import dataclass
+
+from hike.net import http_get
+from hike.qt import QtCore, Signal
+
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+MIN_INTERVAL = 1.0
+DEFAULT_LIMIT = 10
+
+_rate_lock = threading.Lock()
+_last_request = 0.0
+
+
+##
+#  \brief Place found by a search.
+#
+#       bounds is (south, west, north, east) in degrees, or None.
+#
+@dataclass(frozen=True)
+class Place:
+    name: str
+    lat: float
+    lon: float
+    bounds: tuple = None
+
+
+##
+#  \brief Convert a Nominatim JSON answer into places.
+#
+#       Malformed entries are skipped.
+#
+# @param results        decoded JSON list returned by /search?format=json
+# @return               list of Place, in the service order
+#
+def parse_results(results):
+    places = []
+    for entry in results or []:
+        try:
+            bounds = None
+            box = entry.get("boundingbox")
+            if box and len(box) == 4:
+                south, north, west, east = (float(value) for value in box)
+                bounds = (south, west, north, east)
+            places.append(
+                Place(
+                    name=str(entry.get("display_name", "")),
+                    lat=float(entry["lat"]),
+                    lon=float(entry["lon"]),
+                    bounds=bounds,
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    return places
+
+
+##
+#  \brief Wait so that two requests are at least MIN_INTERVAL apart.
+#
+# @param min_interval   minimum delay between requests, seconds (>= 0)
+#
+def _respect_rate_limit(min_interval):
+    global _last_request
+    with _rate_lock:
+        wait = _last_request + min_interval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request = time.monotonic()
+
+
+##
+#  \brief Search places by name (blocking call).
+#
+# @param query          free-form text, e.g. "Mont Aiguille"
+# @param session        requests-like session; None uses the thread session
+# @param limit          maximum number of results, [1, 40]
+# @param min_interval   minimum delay since the previous request, seconds
+# @return               list of Place, possibly empty
+#
+def search_places(query, session=None, limit=DEFAULT_LIMIT, min_interval=MIN_INTERVAL):
+    _respect_rate_limit(min_interval)
+    params = {"q": query, "format": "json", "limit": max(1, min(40, limit))}
+    response = http_get(NOMINATIM_URL, params=params, session=session)
+    return parse_results(response.json())
+
+
+##
+#  \brief Background job running one search.
+#
+class _SearchJob(QtCore.QRunnable):
+    ##
+    #  \brief Prepare the job.
+    #
+    # @param owner          PlaceSearch receiving the result
+    # @param query          text searched
+    #
+    def __init__(self, owner, query):
+        super().__init__()
+        self._owner = owner
+        self._query = query
+
+    ##
+    #  \brief Run the search and report the result to the GUI thread.
+    #
+    def run(self):
+        try:
+            places = self._owner._search(self._query)
+            self._owner._job_done.emit(self._query, places, "")
+        except Exception as error:  # noqa: BLE001 - reported to the GUI
+            self._owner._job_done.emit(self._query, [], str(error) or type(error).__name__)
+
+
+##
+#  \brief Asynchronous place search for the GUI.
+#
+class PlaceSearch(QtCore.QObject):
+    ## Emitted with (query, list of Place) when a search succeeds.
+    finished = Signal(str, object)
+    ## Emitted with (query, message) when a search fails.
+    failed = Signal(str, str)
+    # Internal: worker thread → GUI thread, (query, places, error).
+    _job_done = Signal(str, object, str)
+
+    ##
+    #  \brief Create the search service.
+    #
+    # @param search         callable (query) → list of Place; None queries
+    #                       Nominatim
+    # @param parent         parent QObject
+    #
+    def __init__(self, search=None, parent=None):
+        super().__init__(parent)
+        self._search = search or search_places
+        self._pool = QtCore.QThreadPool(self)
+        self._pool.setMaxThreadCount(1)
+        self._job_done.connect(self._on_job_done)
+
+    ##
+    #  \brief Start a search in the background.
+    #
+    # @param query          text searched; blank text is ignored
+    # @return               True when a search was started
+    #
+    def search(self, query):
+        query = query.strip()
+        if not query:
+            return False
+        self._pool.start(_SearchJob(self, query))
+        return True
+
+    ##
+    #  \brief Wait for a running search to end.
+    #
+    # @param timeout_ms     maximum wait, milliseconds
+    #
+    def shutdown(self, timeout_ms=3000):
+        self._pool.clear()
+        self._pool.waitForDone(timeout_ms)
+
+    ##
+    #  \brief Dispatch a search result in the GUI thread.
+    #
+    # @param query          text searched
+    # @param places         list of Place
+    # @param error          error message; empty on success
+    #
+    def _on_job_done(self, query, places, error):
+        if error:
+            self.failed.emit(query, error)
+        else:
+            self.finished.emit(query, places)
