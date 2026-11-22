@@ -1,23 +1,31 @@
-# Main window tests with pytest-qt.
+# Main window tests with pytest-qt (no network).
 
 import pytest
 
 pytest.importorskip("pytestqt")
 
 from hike import __version__  # noqa: E402
-from hike.main_window import MainWindow  # noqa: E402
+from hike.geocoder import Place, PlaceSearch  # noqa: E402
+from hike.main_window import PLACE_ZOOM, MainWindow  # noqa: E402
 from hike.qt import QT_API  # noqa: E402
+
+PLACES = [
+    Place("Mont Aiguille", 44.8417, 5.5536, (44.83, 5.54, 44.85, 5.57)),
+    Place("Somewhere", 10.0, 20.0, None),
+]
 
 
 ##
-#  \brief Provide a main window managed by pytest-qt.
+#  \brief Provide a main window using fake tile and search services.
 #
 # @param qtbot          pytest-qt helper, closes the window after the test
+# @param tile_loader    loader using the fake tile server
 # @return               fresh MainWindow instance
 #
 @pytest.fixture
-def window(qtbot):
-    win = MainWindow()
+def window(qtbot, tile_loader):
+    search = PlaceSearch(search=lambda query: list(PLACES))
+    win = MainWindow(tile_loader=tile_loader, place_search=search)
     qtbot.addWidget(win)
     return win
 
@@ -32,30 +40,104 @@ def test_window_title(window):
 
 
 ##
-#  \brief The menu bar holds the File and Help menus, in this order.
+#  \brief The menu bar holds the File, View and Help menus, in this order.
 #
 # @param window         main window under test
 #
 def test_menus_exist(window):
     titles = [action.text() for action in window.menuBar().actions()]
-    assert titles == ["&File", "&Help"]
+    assert titles == ["&File", "&View", "&Help"]
 
 
 ##
-#  \brief The status bar shows "Ready" after start-up.
+#  \brief The status bar shows "Ready" and the zoom level after start-up.
 #
 # @param window         main window under test
 #
-def test_status_bar_ready(window):
+def test_status_bar(window):
     assert window.statusBar().currentMessage() == "Ready"
+    assert window.zoom_label.text() == f"Zoom {window.map_view.zoom()}"
 
 
 ##
-#  \brief The "About" text gives the application version and Qt binding.
+#  \brief The zoom actions change the map zoom and the status bar.
 #
 # @param window         main window under test
 #
-def test_about_text_mentions_versions(window):
+def test_zoom_actions(window):
+    start = window.map_view.zoom()
+    window.zoom_in_action.trigger()
+    assert window.map_view.zoom() == start + 1
+    assert window.zoom_label.text() == f"Zoom {start + 1}"
+    window.zoom_out_action.trigger()
+    assert window.map_view.zoom() == start
+
+
+##
+#  \brief go_to() centres the map on the given coordinates.
+#
+# @param window         main window under test
+#
+def test_go_to(window):
+    window.go_to(45.5, 6.25, 13)
+    assert window.map_view.zoom() == 13
+    assert window.map_view.center() == pytest.approx((45.5, 6.25))
+
+
+##
+#  \brief A place with an extent is fitted; one without uses PLACE_ZOOM.
+#
+# @param window         main window under test
+#
+def test_show_place(window):
+    window.map_view.resize(800, 600)
+    window.show_place(PLACES[0])
+    lat, lon = window.map_view.center()
+    assert 44.83 < lat < 44.85 and 5.54 < lon < 5.57
+    window.show_place(PLACES[1])
+    assert window.map_view.zoom() == PLACE_ZOOM
+    assert window.map_view.center() == pytest.approx((10.0, 20.0))
+
+
+##
+#  \brief A search with several results asks the user, then moves the map.
+#
+# @param qtbot          pytest-qt helper
+# @param window         main window under test
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_search_with_choice(qtbot, window, monkeypatch):
+    monkeypatch.setattr(window, "choose_place", lambda places: places[1])
+    window.search_field.setText("anything")
+    with qtbot.waitSignal(window.place_search.finished, timeout=5000):
+        window.search_place()
+    assert window.map_view.center() == pytest.approx((10.0, 20.0))
+
+
+##
+#  \brief A search without result leaves the map and says so.
+#
+# @param qtbot          pytest-qt helper
+# @param tile_loader    loader using the fake tile server
+#
+def test_search_without_result(qtbot, tile_loader):
+    win = MainWindow(tile_loader=tile_loader, place_search=PlaceSearch(search=lambda q: []))
+    qtbot.addWidget(win)
+    before = win.map_view.center()
+    win.search_field.setText("nowhere")
+    with qtbot.waitSignal(win.place_search.finished, timeout=5000):
+        win.search_place()
+    assert win.map_view.center() == before
+    assert "nowhere" in win.statusBar().currentMessage()
+
+
+##
+#  \brief The "About" text gives the versions and the map attribution.
+#
+# @param window         main window under test
+#
+def test_about_text(window):
     text = window.about_text()
     assert __version__ in text
     assert QT_API in text
+    assert "OpenStreetMap" in text

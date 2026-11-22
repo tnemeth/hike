@@ -1,31 +1,57 @@
 # Main application window.
 
+import tempfile
+
 from hike import __version__
-from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtCore, QtGui, QtWidgets
+from hike.dialogs import GoToDialog
+from hike.geocoder import PlaceSearch
+from hike.map_view import MapView
+from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtGui, QtWidgets
+from hike.tiles import TileCache, TileLoader
+
+# Zoom level used when a search result has no bounding box.
+PLACE_ZOOM = 14
 
 
 ##
-#  \brief Main window: menus, main toolbar, status bar and central area.
-#
-#       The central area is a placeholder until the map view is added
-#       (lot 2). The main toolbar is empty until map actions exist.
+#  \brief Main window: menus, toolbar, map view and status bar.
 #
 class MainWindow(QtWidgets.QMainWindow):
     ##
-    #  \brief Build the window and its static user interface.
+    #  \brief Build the window.
     #
+    #       Without a project, tiles go to a temporary cache deleted when the
+    #       window closes (D8).
+    #
+    # @param tile_loader    TileLoader to use; None creates one downloading
+    #                       OSM tiles into a temporary cache
+    # @param place_search   PlaceSearch to use; None queries Nominatim
     # @param parent         parent widget, or None for a top-level window
     #
-    def __init__(self, parent=None):
+    def __init__(self, tile_loader=None, place_search=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Hike")
         self.resize(1024, 768)
 
+        self._temp_cache = None
+        if tile_loader is None:
+            self._temp_cache = tempfile.TemporaryDirectory(prefix="hike-tiles-")
+            tile_loader = TileLoader(TileCache(self._temp_cache.name), parent=self)
+        self.tile_loader = tile_loader
+        self.place_search = place_search or PlaceSearch(parent=self)
+        self.place_search.finished.connect(self._on_places_found)
+        self.place_search.failed.connect(self._on_search_failed)
+
+        self.map_view = MapView(self.tile_loader, self)
+        self.setCentralWidget(self.map_view)
+
         self._create_actions()
         self._create_menus()
         self._create_toolbar()
-        self._create_central_widget()
-        self.statusBar().showMessage(self.tr("Ready"))
+        self._create_status_bar()
+        self.map_view.setFocus()
+
+    # ------------------------------------------------------------ interface
 
     ##
     #  \brief Create the window actions.
@@ -34,6 +60,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.quit_action = QAction(self.tr("&Quit"), self)
         self.quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
         self.quit_action.triggered.connect(self.close)
+
+        self.zoom_in_action = QAction(self.tr("Zoom &in"), self)
+        self.zoom_in_action.setShortcut(QtGui.QKeySequence.StandardKey.ZoomIn)
+        self.zoom_in_action.triggered.connect(self.map_view.zoom_in)
+
+        self.zoom_out_action = QAction(self.tr("Zoom &out"), self)
+        self.zoom_out_action.setShortcut(QtGui.QKeySequence.StandardKey.ZoomOut)
+        self.zoom_out_action.triggered.connect(self.map_view.zoom_out)
+
+        self.go_to_action = QAction(self.tr("&Go to coordinates…"), self)
+        self.go_to_action.setShortcut(QtGui.QKeySequence("Ctrl+G"))
+        self.go_to_action.triggered.connect(self.show_go_to_dialog)
 
         self.about_action = QAction(self.tr("&About Hike"), self)
         self.about_action.triggered.connect(self.show_about)
@@ -45,23 +83,100 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu = self.menuBar().addMenu(self.tr("&File"))
         file_menu.addAction(self.quit_action)
 
+        view_menu = self.menuBar().addMenu(self.tr("&View"))
+        view_menu.addAction(self.zoom_in_action)
+        view_menu.addAction(self.zoom_out_action)
+        view_menu.addSeparator()
+        view_menu.addAction(self.go_to_action)
+
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         help_menu.addAction(self.about_action)
 
     ##
-    #  \brief Create the main toolbar.
+    #  \brief Create the main toolbar: zoom buttons and place search.
     #
     def _create_toolbar(self):
         self.main_toolbar = self.addToolBar(self.tr("Main"))
         self.main_toolbar.setObjectName("main_toolbar")
+        self.main_toolbar.addAction(self.zoom_in_action)
+        self.main_toolbar.addAction(self.zoom_out_action)
+        self.main_toolbar.addSeparator()
+
+        self.search_field = QtWidgets.QLineEdit(self)
+        self.search_field.setPlaceholderText(self.tr("Search a place…"))
+        self.search_field.setClearButtonEnabled(True)
+        self.search_field.setMaximumWidth(320)
+        self.search_field.returnPressed.connect(self.search_place)
+        self.main_toolbar.addWidget(self.search_field)
 
     ##
-    #  \brief Create the central placeholder widget.
+    #  \brief Create the status bar: zoom level and cursor coordinates.
     #
-    def _create_central_widget(self):
-        placeholder = QtWidgets.QLabel(self.tr("The map will be displayed here."))
-        placeholder.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.setCentralWidget(placeholder)
+    def _create_status_bar(self):
+        self.zoom_label = QtWidgets.QLabel(self)
+        self.cursor_label = QtWidgets.QLabel(self)
+        self.statusBar().addPermanentWidget(self.cursor_label)
+        self.statusBar().addPermanentWidget(self.zoom_label)
+        self.map_view.zoom_changed.connect(self._show_zoom)
+        self.map_view.cursor_moved.connect(self._show_cursor)
+        self._show_zoom(self.map_view.zoom())
+        self.statusBar().showMessage(self.tr("Ready"))
+
+    # -------------------------------------------------------------- actions
+
+    ##
+    #  \brief Ask for coordinates and move the map there.
+    #
+    def show_go_to_dialog(self):
+        lat, lon = self.map_view.center()
+        dialog = GoToDialog(lat, lon, self.map_view.zoom(), self)
+        if dialog.exec():
+            self.go_to(*dialog.values())
+
+    ##
+    #  \brief Centre the map on coordinates.
+    #
+    # @param lat            latitude, degrees
+    # @param lon            longitude, degrees
+    # @param zoom           zoom level, [0, 19]
+    #
+    def go_to(self, lat, lon, zoom):
+        self.map_view.set_center(lat, lon, zoom)
+
+    ##
+    #  \brief Start a search for the text of the search field.
+    #
+    def search_place(self):
+        query = self.search_field.text()
+        if self.place_search.search(query):
+            self.statusBar().showMessage(self.tr("Searching “{0}”…").format(query.strip()))
+
+    ##
+    #  \brief Move the map to a place, fitting its extent when known.
+    #
+    # @param place          geocoder.Place
+    #
+    def show_place(self, place):
+        if place.bounds:
+            self.map_view.fit_bounds(*place.bounds)
+        else:
+            self.map_view.set_center(place.lat, place.lon, PLACE_ZOOM)
+        self.statusBar().showMessage(place.name, 10000)
+
+    ##
+    #  \brief Let the user pick one place among several results.
+    #
+    # @param places         list of geocoder.Place (two or more)
+    # @return               chosen Place, or None when cancelled
+    #
+    def choose_place(self, places):
+        names = [place.name for place in places]
+        name, ok = QtWidgets.QInputDialog.getItem(
+            self, self.tr("Search results"), self.tr("Places found:"), names, 0, False
+        )
+        if not ok:
+            return None
+        return places[names.index(name)]
 
     ##
     #  \brief Show the "About" dialog with version information.
@@ -75,6 +190,63 @@ class MainWindow(QtWidgets.QMainWindow):
     # @return               application, Qt and binding versions
     #
     def about_text(self):
-        return self.tr("Hike {0}\nQt {1}, {2} {3}").format(
+        return self.tr("Hike {0}\nQt {1}, {2} {3}\nMap data © OpenStreetMap contributors").format(
             __version__, QT_VERSION, QT_API, BINDING_VERSION
         )
+
+    # ---------------------------------------------------------------- slots
+
+    ##
+    #  \brief Handle search results.
+    #
+    # @param query          text searched
+    # @param places         list of geocoder.Place
+    #
+    def _on_places_found(self, query, places):
+        if not places:
+            self.statusBar().showMessage(self.tr("No place found for “{0}”.").format(query))
+            return
+        place = places[0] if len(places) == 1 else self.choose_place(places)
+        if place is None:
+            self.statusBar().clearMessage()
+            return
+        self.show_place(place)
+
+    ##
+    #  \brief Report a failed search.
+    #
+    # @param query          text searched
+    # @param message        error description
+    #
+    def _on_search_failed(self, query, message):
+        self.statusBar().showMessage(self.tr("Search failed: {0}").format(message))
+
+    ##
+    #  \brief Show the zoom level in the status bar.
+    #
+    # @param zoom           zoom level
+    #
+    def _show_zoom(self, zoom):
+        self.zoom_label.setText(self.tr("Zoom {0}").format(zoom))
+
+    ##
+    #  \brief Show the cursor coordinates in the status bar.
+    #
+    # @param lat            latitude, degrees
+    # @param lon            longitude, degrees
+    #
+    def _show_cursor(self, lat, lon):
+        self.cursor_label.setText(f"{lat:.5f}°, {lon:.5f}°")
+
+    ##
+    #  \brief Stop background work and remove the temporary cache on close.
+    #
+    # @param event          close event
+    #
+    def closeEvent(self, event):
+        self.tile_loader.shutdown()
+        self.place_search.shutdown()
+        if self._temp_cache is not None:
+            self._temp_cache.cleanup()
+            self._temp_cache = None
+        super().closeEvent(event)

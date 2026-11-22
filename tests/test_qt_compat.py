@@ -24,13 +24,20 @@ BINDINGS = [
 
 # Builds the main window offscreen, then prints the selected binding.
 SMOKE_SCRIPT = """
+import tempfile
 from hike.qt import QT_API, QtWidgets, qt_translations_path
 from hike.i18n import install_translators
 from hike.main_window import MainWindow
+from hike.tiles import TileCache, TileLoader
+
+def offline(zoom, x, y):
+    raise OSError("offline")
 
 app = QtWidgets.QApplication([])
 install_translators(app, "fr")
-window = MainWindow()
+cache_dir = tempfile.TemporaryDirectory()
+loader = TileLoader(TileCache(cache_dir.name), fetch=offline)
+window = MainWindow(tile_loader=loader)
 window.show()
 app.processEvents()
 assert window.windowTitle() == "Hike"
