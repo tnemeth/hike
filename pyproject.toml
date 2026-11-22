@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hike"
+version = "0.1.0"
+description = "Draw a hiking track on an OpenStreetMap map and export it as GPX"
+requires-python = ">=3.10"
+dependencies = [
+    "requests",
+    "networkx",
+    "gpxpy",
+    "numpy",
+]
+
+[project.optional-dependencies]
+# One Qt binding is required: PyQt6 is preferred, PyQt5 is the fallback.
+qt6 = ["PyQt6"]
+qt5 = ["PyQt5"]
+dev = [
+    "pytest",
+    "pytest-qt",
+    "ruff",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hike = ["translations/*.qm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# Docstring rules (D) are not selected: code is documented with Doxygen
+# comment blocks (see D0), which pydocstyle does not understand.
+select = ["E", "F", "W", "I", "B", "UP"]
