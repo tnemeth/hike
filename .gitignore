@@ -12,3 +12,6 @@ dist/
 
 # Compiled translations (generated from .ts files)
 *.qm
+
+# Editor swap files
+.*.swp
