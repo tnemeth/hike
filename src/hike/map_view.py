@@ -13,6 +13,8 @@ Qt = QtCore.Qt
 
 # Fraction of the viewport moved by one arrow key press.
 KEY_PAN_FRACTION = 0.25
+# Mouse travel (pixels, Manhattan distance) below which a press is a click.
+CLICK_TOLERANCE = 4
 # Angle delta of one standard mouse wheel notch.
 WHEEL_STEP = 120
 # Extra tiles kept around the visible area before being discarded.
@@ -37,6 +39,8 @@ class MapView(QtWidgets.QGraphicsView):
     cursor_moved = Signal(float, float)
     ## Emitted after any change of centre or zoom.
     view_changed = Signal()
+    ## Emitted with the world point (x, y) of a left click without drag.
+    clicked = Signal(float, float)
 
     ##
     #  \brief Create the view.
@@ -51,7 +55,16 @@ class MapView(QtWidgets.QGraphicsView):
         self._center = QtCore.QPointF(geo.TILE_SIZE / 2.0, geo.TILE_SIZE / 2.0)
         self._tiles = {}
         self._drag_origin = None
+        self._press_pos = None
+        self._dragged = False
         self._wheel_accumulator = 0
+        self._map_opacity = 1.0
+        ## Callable (dx, dy) in world units replacing panning while dragging,
+        #  or None to pan the map.
+        self.drag_handler = None
+        ## Callable (steps, modifiers, x, y) → bool, given wheel events with
+        #  Ctrl or Shift held; returning True consumes the event.
+        self.wheel_handler = None
 
         scene = QtWidgets.QGraphicsScene(self)
         scene.setBackgroundBrush(QtGui.QColor("#e0dfdf"))
@@ -181,6 +194,34 @@ class MapView(QtWidgets.QGraphicsView):
         self._apply_view()
 
     ##
+    #  \brief Set the opacity of the map tiles.
+    #
+    #       Lowering it lets the underlay image show through (F8).
+    #
+    # @param opacity        opacity, [0.0, 1.0]
+    #
+    def set_map_opacity(self, opacity):
+        self._map_opacity = min(1.0, max(0.0, float(opacity)))
+        for item in self._tiles.values():
+            item.setOpacity(self._map_opacity)
+
+    ##
+    #  \brief Return the opacity of the map tiles.
+    #
+    # @return               opacity, [0.0, 1.0]
+    #
+    def map_opacity(self):
+        return self._map_opacity
+
+    ##
+    #  \brief Return the world rectangle shown by the viewport.
+    #
+    # @return               (left, top, right, bottom) in world units
+    #
+    def visible_world_rect(self):
+        return self._visible_world_rect()
+
+    ##
     #  \brief Return the tiles held by the scene.
     #
     # @return               set of (zoom, x, y) keys
@@ -198,34 +239,53 @@ class MapView(QtWidgets.QGraphicsView):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_origin = _event_pos(event)
-            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            self._press_pos = self._drag_origin
+            self._dragged = False
             event.accept()
             return
         super().mousePressEvent(event)
 
     ##
-    #  \brief Pan while dragging and report the cursor position.
+    #  \brief Drag (pan, or drag_handler) and report the cursor position.
+    #
+    #       A move shorter than CLICK_TOLERANCE pixels from the press does
+    #       not start a drag, so a slightly shaky click stays a click.
     #
     # @param event          mouse event
     #
     def mouseMoveEvent(self, event):
         pos = _event_pos(event)
         if self._drag_origin is not None:
-            delta = pos - self._drag_origin
-            self._drag_origin = pos
-            self.pan_pixels(-delta.x(), -delta.y())
+            if not self._dragged:
+                moved = pos - self._press_pos
+                if abs(moved.x()) + abs(moved.y()) >= CLICK_TOLERANCE:
+                    self._dragged = True
+                    self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            if self._dragged:
+                delta = pos - self._drag_origin
+                self._drag_origin = pos
+                if self.drag_handler is not None:
+                    scale = geo.zoom_scale(self._zoom)
+                    self.drag_handler(delta.x() / scale, delta.y() / scale)
+                else:
+                    self.pan_pixels(-delta.x(), -delta.y())
         world = self._viewport_to_world(pos)
         self.cursor_moved.emit(*geo.world_to_latlon(world.x(), world.y()))
         super().mouseMoveEvent(event)
 
     ##
-    #  \brief End a drag on left-button release.
+    #  \brief End a drag, or report a click, on left-button release.
     #
     # @param event          mouse event
     #
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self._drag_origin is not None:
+            if not self._dragged:
+                world = self._viewport_to_world(_event_pos(event))
+                self.clicked.emit(world.x(), world.y())
             self._drag_origin = None
+            self._press_pos = None
+            self._dragged = False
             self.viewport().unsetCursor()
             event.accept()
             return
@@ -240,11 +300,22 @@ class MapView(QtWidgets.QGraphicsView):
     # @param event          wheel event
     #
     def wheelEvent(self, event):
-        self._wheel_accumulator += event.angleDelta().y()
+        modifiers = event.modifiers()
+        special = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+        angle = event.angleDelta()
+        # Some platforms turn Shift + wheel into a horizontal scroll.
+        delta = angle.y() if angle.y() else angle.x()
+        self._wheel_accumulator += delta
         steps = int(self._wheel_accumulator / WHEEL_STEP)
         if steps:
             self._wheel_accumulator -= steps * WHEEL_STEP
-            self.set_zoom(self._zoom + steps, _event_pos(event))
+            pos = _event_pos(event)
+            handled = False
+            if self.wheel_handler is not None and modifiers & special:
+                world = self._viewport_to_world(pos)
+                handled = self.wheel_handler(steps, modifiers, world.x(), world.y())
+            if not handled:
+                self.set_zoom(self._zoom + steps, pos)
         event.accept()
 
     ##
@@ -415,6 +486,7 @@ class MapView(QtWidgets.QGraphicsView):
         item.setPos(left, top)
         item.setScale(size / pixmap.width())
         item.setZValue(Z_CURRENT_TILES if zoom == self._zoom else Z_OLD_TILES)
+        item.setOpacity(self._map_opacity)
         self.scene().addItem(item)
         self._tiles[key] = item
 
