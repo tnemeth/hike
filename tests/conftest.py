@@ -17,3 +17,82 @@ if _API:
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
+
+import pytest  # noqa: E402
+
+
+##
+#  \brief Fake tile server: returns a plain PNG and records the requests.
+#
+#       Tests never reach the network.
+#
+class FakeTileServer:
+    ##
+    #  \brief Create the server.
+    #
+    # @param data           PNG data returned for every tile
+    # @param fail           True makes every request raise an error
+    #
+    def __init__(self, data, fail=False):
+        self.data = data
+        self.fail = fail
+        self.calls = []
+
+    ##
+    #  \brief Serve one tile (called from a worker thread).
+    #
+    # @param zoom           zoom level
+    # @param x              tile column
+    # @param y              tile row
+    # @return               PNG data
+    #
+    def __call__(self, zoom, x, y):
+        self.calls.append((zoom, x, y))
+        if self.fail:
+            raise OSError("offline")
+        return self.data
+
+
+##
+#  \brief Provide a 256×256 PNG tile.
+#
+# @param qapp           QApplication fixture from pytest-qt
+# @return               PNG data (bytes)
+#
+@pytest.fixture
+def png_tile(qapp):
+    from hike.qt import QtCore, QtGui
+
+    image = QtGui.QImage(256, 256, QtGui.QImage.Format.Format_RGB32)
+    image.fill(QtGui.QColor("#88cc88"))
+    buffer = QtCore.QBuffer()
+    buffer.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+##
+#  \brief Provide a fake tile server.
+#
+# @param png_tile       PNG data served
+# @return               FakeTileServer
+#
+@pytest.fixture
+def tile_server(png_tile):
+    return FakeTileServer(png_tile)
+
+
+##
+#  \brief Provide a TileLoader using the fake server and a temporary cache.
+#
+# @param tile_server    fake tile server
+# @param tmp_path       pytest temporary directory
+# @return               TileLoader, shut down after the test
+#
+@pytest.fixture
+def tile_loader(tile_server, tmp_path):
+    from hike.tiles import TileCache, TileLoader
+
+    loader = TileLoader(TileCache(tmp_path / "tiles"), fetch=tile_server)
+    yield loader
+    loader.shutdown()

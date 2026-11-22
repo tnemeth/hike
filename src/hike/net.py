@@ -1,0 +1,48 @@
+# Shared HTTP settings for the OpenStreetMap services.
+#
+# The OSM tile, Nominatim and Overpass usage policies require an explicit
+# User-Agent identifying the application.
+
+import threading
+
+import requests
+
+from hike import __version__
+
+USER_AGENT = f"Hike/{__version__} (desktop hiking track editor)"
+CONNECT_TIMEOUT = 5
+READ_TIMEOUT = 15
+
+_local = threading.local()
+
+
+##
+#  \brief Return the HTTP session of the calling thread.
+#
+#       requests sessions are not guaranteed thread-safe, so each worker
+#       thread keeps its own one, created on first use.
+#
+# @return               requests.Session with the application User-Agent
+#
+def thread_session():
+    session = getattr(_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        session.headers["User-Agent"] = USER_AGENT
+        _local.session = session
+    return session
+
+
+##
+#  \brief Perform a GET request and return the response body.
+#
+# @param url            absolute URL
+# @param params         optional query parameters (dict)
+# @param session        session to use; None selects the thread session
+# @return               requests.Response, already checked for HTTP errors
+#
+def http_get(url, params=None, session=None):
+    session = session or thread_session()
+    response = session.get(url, params=params, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+    response.raise_for_status()
+    return response
