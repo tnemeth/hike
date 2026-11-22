@@ -6,11 +6,16 @@ from hike import __version__
 from hike.dialogs import GoToDialog
 from hike.geocoder import PlaceSearch
 from hike.map_view import MapView
-from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtGui, QtWidgets
+from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtCore, QtGui, QtWidgets
 from hike.tiles import TileCache, TileLoader
 
 # Zoom level used when a search result has no bounding box.
 PLACE_ZOOM = 14
+
+# Settings keys of the start position (D13).
+START_LAT_KEY = "start/lat"
+START_LON_KEY = "start/lon"
+START_ZOOM_KEY = "start/zoom"
 
 
 ##
@@ -21,17 +26,21 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Build the window.
     #
     #       Without a project, tiles go to a temporary cache deleted when the
-    #       window closes (D8).
+    #       window closes (D8). The map opens on the saved start position,
+    #       if any (D13).
     #
     # @param tile_loader    TileLoader to use; None creates one downloading
     #                       OSM tiles into a temporary cache
     # @param place_search   PlaceSearch to use; None queries Nominatim
+    # @param settings       QSettings holding the start position; None uses
+    #                       the application settings
     # @param parent         parent widget, or None for a top-level window
     #
-    def __init__(self, tile_loader=None, place_search=None, parent=None):
+    def __init__(self, tile_loader=None, place_search=None, settings=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Hike")
         self.resize(1024, 768)
+        self.settings = settings if settings is not None else QtCore.QSettings()
 
         self._temp_cache = None
         if tile_loader is None:
@@ -49,6 +58,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._create_menus()
         self._create_toolbar()
         self._create_status_bar()
+        self.go_to_start_position()
         self.map_view.setFocus()
 
     # ------------------------------------------------------------ interface
@@ -73,6 +83,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.go_to_action.setShortcut(QtGui.QKeySequence("Ctrl+G"))
         self.go_to_action.triggered.connect(self.show_go_to_dialog)
 
+        self.go_to_start_action = QAction(self.tr("Go to &start position"), self)
+        self.go_to_start_action.setShortcut(QtGui.QKeySequence("Alt+Home"))
+        self.go_to_start_action.triggered.connect(self.go_to_start_position)
+
+        self.set_start_action = QAction(self.tr("Set current view as start position"), self)
+        self.set_start_action.triggered.connect(self.save_start_position)
+
         self.about_action = QAction(self.tr("&About Hike"), self)
         self.about_action.triggered.connect(self.show_about)
 
@@ -88,6 +105,9 @@ class MainWindow(QtWidgets.QMainWindow):
         view_menu.addAction(self.zoom_out_action)
         view_menu.addSeparator()
         view_menu.addAction(self.go_to_action)
+        view_menu.addSeparator()
+        view_menu.addAction(self.go_to_start_action)
+        view_menu.addAction(self.set_start_action)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         help_menu.addAction(self.about_action)
@@ -142,6 +162,52 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def go_to(self, lat, lon, zoom):
         self.map_view.set_center(lat, lon, zoom)
+
+    ##
+    #  \brief Return the saved start position.
+    #
+    # @return               (lat, lon, zoom), or None when none is saved or
+    #                       the saved values are unreadable
+    #
+    def start_position(self):
+        settings = self.settings
+        keys = (START_LAT_KEY, START_LON_KEY, START_ZOOM_KEY)
+        if not all(settings.contains(key) for key in keys):
+            return None
+        try:
+            lat = float(settings.value(START_LAT_KEY))
+            lon = float(settings.value(START_LON_KEY))
+            zoom = int(settings.value(START_ZOOM_KEY))
+        except (TypeError, ValueError):
+            return None
+        return lat, lon, zoom
+
+    ##
+    #  \brief Centre the map on the saved start position, if any.
+    #
+    # @return               True when a start position was applied
+    #
+    def go_to_start_position(self):
+        position = self.start_position()
+        if position is None:
+            return False
+        self.go_to(*position)
+        return True
+
+    ##
+    #  \brief Save the current view (centre and zoom) as start position.
+    #
+    def save_start_position(self):
+        lat, lon = self.map_view.center()
+        zoom = self.map_view.zoom()
+        self.settings.setValue(START_LAT_KEY, lat)
+        self.settings.setValue(START_LON_KEY, lon)
+        self.settings.setValue(START_ZOOM_KEY, zoom)
+        self.settings.sync()
+        self.statusBar().showMessage(
+            self.tr("Start position saved: {0:.5f}°, {1:.5f}°, zoom {2}").format(lat, lon, zoom),
+            10000,
+        )
 
     ##
     #  \brief Start a search for the text of the search field.

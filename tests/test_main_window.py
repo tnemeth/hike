@@ -6,8 +6,14 @@ pytest.importorskip("pytestqt")
 
 from hike import __version__  # noqa: E402
 from hike.geocoder import Place, PlaceSearch  # noqa: E402
-from hike.main_window import PLACE_ZOOM, MainWindow  # noqa: E402
-from hike.qt import QT_API  # noqa: E402
+from hike.main_window import (  # noqa: E402
+    PLACE_ZOOM,
+    START_LAT_KEY,
+    START_LON_KEY,
+    START_ZOOM_KEY,
+    MainWindow,
+)
+from hike.qt import QT_API, QtCore  # noqa: E402
 
 PLACES = [
     Place("Mont Aiguille", 44.8417, 5.5536, (44.83, 5.54, 44.85, 5.57)),
@@ -16,16 +22,30 @@ PLACES = [
 
 
 ##
+#  \brief Provide settings stored in a temporary file.
+#
+#       Tests never read or write the user's real settings.
+#
+# @param tmp_path       pytest temporary directory
+# @return               QSettings in INI format
+#
+@pytest.fixture
+def settings(tmp_path):
+    return QtCore.QSettings(str(tmp_path / "hike.ini"), QtCore.QSettings.Format.IniFormat)
+
+
+##
 #  \brief Provide a main window using fake tile and search services.
 #
 # @param qtbot          pytest-qt helper, closes the window after the test
 # @param tile_loader    loader using the fake tile server
+# @param settings       temporary settings
 # @return               fresh MainWindow instance
 #
 @pytest.fixture
-def window(qtbot, tile_loader):
+def window(qtbot, tile_loader, settings):
     search = PlaceSearch(search=lambda query: list(PLACES))
-    win = MainWindow(tile_loader=tile_loader, place_search=search)
+    win = MainWindow(tile_loader=tile_loader, place_search=search, settings=settings)
     qtbot.addWidget(win)
     return win
 
@@ -119,9 +139,14 @@ def test_search_with_choice(qtbot, window, monkeypatch):
 #
 # @param qtbot          pytest-qt helper
 # @param tile_loader    loader using the fake tile server
+# @param settings       temporary settings
 #
-def test_search_without_result(qtbot, tile_loader):
-    win = MainWindow(tile_loader=tile_loader, place_search=PlaceSearch(search=lambda q: []))
+def test_search_without_result(qtbot, tile_loader, settings):
+    win = MainWindow(
+        tile_loader=tile_loader,
+        place_search=PlaceSearch(search=lambda q: []),
+        settings=settings,
+    )
     qtbot.addWidget(win)
     before = win.map_view.center()
     win.search_field.setText("nowhere")
@@ -129,6 +154,62 @@ def test_search_without_result(qtbot, tile_loader):
         win.search_place()
     assert win.map_view.center() == before
     assert "nowhere" in win.statusBar().currentMessage()
+
+
+##
+#  \brief Without a saved start position, nothing is applied.
+#
+# @param window         main window under test
+#
+def test_no_start_position(window):
+    assert window.start_position() is None
+    assert not window.go_to_start_position()
+
+
+##
+#  \brief The current view is saved, then restored by "Go to start".
+#
+# @param window         main window under test
+# @param settings       temporary settings
+#
+def test_save_and_go_to_start_position(window, settings):
+    window.go_to(45.18, 5.72, 15)
+    window.save_start_position()
+    assert settings.contains(START_LAT_KEY)
+    window.go_to(0.0, 0.0, 3)
+    window.go_to_start_action.trigger()
+    assert window.map_view.zoom() == 15
+    assert window.map_view.center() == pytest.approx((45.18, 5.72))
+
+
+##
+#  \brief A new window opens on the saved start position.
+#
+# @param qtbot          pytest-qt helper
+# @param tile_loader    loader using the fake tile server
+# @param settings       temporary settings
+#
+def test_window_opens_on_start_position(qtbot, tile_loader, settings):
+    settings.setValue(START_LAT_KEY, 44.84)
+    settings.setValue(START_LON_KEY, 5.55)
+    settings.setValue(START_ZOOM_KEY, 13)
+    win = MainWindow(tile_loader=tile_loader, settings=settings)
+    qtbot.addWidget(win)
+    assert win.map_view.zoom() == 13
+    assert win.map_view.center() == pytest.approx((44.84, 5.55))
+
+
+##
+#  \brief Unreadable saved values are ignored.
+#
+# @param window         main window under test
+# @param settings       temporary settings
+#
+def test_corrupt_start_position_is_ignored(window, settings):
+    settings.setValue(START_LAT_KEY, "north")
+    settings.setValue(START_LON_KEY, 5.55)
+    settings.setValue(START_ZOOM_KEY, 13)
+    assert window.start_position() is None
 
 
 ##
