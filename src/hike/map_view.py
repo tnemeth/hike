@@ -72,8 +72,14 @@ class MapView(QtWidgets.QGraphicsView):
         #  the normal behaviour. A gesture has move(x, y), called with the
         #  world position of the cursor while dragging, and release(),
         #  called when the button is released. A press taken by a gesture
-        #  never emits clicked.
+        #  never emits clicked. An optional "cursor" attribute (cursor
+        #  shape or QCursor) is shown while dragging, instead of the
+        #  closed hand.
         self.press_handler = None
+        ## Callable (x, y) in world units, called when the mouse moves
+        #  without a drag. It returns the cursor (shape or QCursor) to show
+        #  there, or None for the default cursor.
+        self.hover_handler = None
         self._gesture = None
 
         scene = QtWidgets.QGraphicsScene(self)
@@ -265,8 +271,8 @@ class MapView(QtWidgets.QGraphicsView):
         super().mousePressEvent(event)
 
     ##
-    #  \brief Drag (pan, gesture or drag_handler) and report the cursor
-    #         position.
+    #  \brief Drag (pan, gesture or drag_handler), update the hover cursor
+    #         and report the cursor position.
     #
     #       A move shorter than CLICK_TOLERANCE pixels from the press does
     #       not start a drag, so a slightly shaky click stays a click.
@@ -275,23 +281,26 @@ class MapView(QtWidgets.QGraphicsView):
     #
     def mouseMoveEvent(self, event):
         pos = _event_pos(event)
+        world = self._viewport_to_world(pos)
         if self._drag_origin is not None:
             if not self._dragged:
                 moved = pos - self._press_pos
                 if abs(moved.x()) + abs(moved.y()) >= CLICK_TOLERANCE:
                     self._dragged = True
-                    self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                    cursor = getattr(self._gesture, "cursor", None)
+                    self._set_cursor(cursor or Qt.CursorShape.ClosedHandCursor)
             if self._dragged:
                 delta = pos - self._drag_origin
                 self._drag_origin = pos
                 if self._gesture is not None:
-                    world = self._viewport_to_world(pos)
                     self._gesture.move(world.x(), world.y())
                 elif self.drag_handler is not None:
                     scale = geo.zoom_scale(self._zoom)
                     self.drag_handler(delta.x() / scale, delta.y() / scale)
                 else:
                     self.pan_pixels(-delta.x(), -delta.y())
+        else:
+            self._update_hover_cursor(world)
         world = self._viewport_to_world(pos)
         self.cursor_moved.emit(*geo.world_to_latlon(world.x(), world.y()))
         super().mouseMoveEvent(event)
@@ -312,7 +321,7 @@ class MapView(QtWidgets.QGraphicsView):
             self._drag_origin = None
             self._press_pos = None
             self._dragged = False
-            self.viewport().unsetCursor()
+            self._update_hover_cursor(self._viewport_to_world(_event_pos(event)))
             event.accept()
             return
         if event.button() == Qt.MouseButton.RightButton:
@@ -417,6 +426,29 @@ class MapView(QtWidgets.QGraphicsView):
         self.centerOn(self._center)
         self._update_tiles()
         self.view_changed.emit()
+
+    ##
+    #  \brief Show the cursor asked by the hover_handler for a world point.
+    #
+    # @param world          QPointF in world coordinates
+    #
+    def _update_hover_cursor(self, world):
+        cursor = None
+        if self.hover_handler is not None:
+            cursor = self.hover_handler(world.x(), world.y())
+        self._set_cursor(cursor)
+
+    ##
+    #  \brief Set the viewport cursor.
+    #
+    # @param cursor         cursor shape or QCursor; None restores the
+    #                       default cursor
+    #
+    def _set_cursor(self, cursor):
+        if cursor is None:
+            self.viewport().unsetCursor()
+        else:
+            self.viewport().setCursor(cursor)
 
     ##
     #  \brief Keep a world point inside the map.

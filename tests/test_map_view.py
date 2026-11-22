@@ -170,6 +170,63 @@ def test_drag_pans(view):
 
 
 ##
+#  \brief The hover_handler chooses the cursor shown over the map.
+#
+# @param view           map view under test
+#
+def test_hover_handler_sets_cursor(view):
+    view.set_center(45.0, 5.0, 10)
+    viewport = view.viewport()
+    none = Qt.MouseButton.NoButton
+    move = QtCore.QEvent.Type.MouseMove
+    seen = []
+
+    def hover(x, y):
+        seen.append((x, y))
+        return Qt.CursorShape.OpenHandCursor if x > view.center_world().x() else None
+
+    view.hover_handler = hover
+    send_mouse(viewport, move, QtCore.QPoint(500, 300), none, none)
+    assert viewport.cursor().shape() == Qt.CursorShape.OpenHandCursor
+    send_mouse(viewport, move, QtCore.QPoint(300, 300), none, none)
+    assert viewport.cursor().shape() == Qt.CursorShape.ArrowCursor
+    assert len(seen) == 2
+
+
+##
+#  \brief A gesture taking a drag shows its own cursor while dragging.
+#
+# @param view           map view under test
+#
+def test_gesture_cursor(view):
+    view.set_center(45.0, 5.0, 10)
+    viewport = view.viewport()
+    left = Qt.MouseButton.LeftButton
+    none = Qt.MouseButton.NoButton
+    event_type = QtCore.QEvent.Type
+    moves = []
+
+    class Gesture:
+        cursor = Qt.CursorShape.SizeFDiagCursor
+
+        def move(self, x, y):
+            moves.append((x, y))
+
+        def release(self):
+            pass
+
+    view.press_handler = lambda x, y: Gesture()
+    start = view.center_world()
+    send_mouse(viewport, event_type.MouseButtonPress, QtCore.QPoint(400, 300), left, left)
+    send_mouse(viewport, event_type.MouseMove, QtCore.QPoint(420, 300), none, left)
+    assert viewport.cursor().shape() == Qt.CursorShape.SizeFDiagCursor
+    send_mouse(viewport, event_type.MouseButtonRelease, QtCore.QPoint(420, 300), left, none)
+    assert viewport.cursor().shape() == Qt.CursorShape.ArrowCursor
+    assert view.center_world() == start
+    assert len(moves) == 1
+
+
+##
 #  \brief The visible tiles are downloaded then shown.
 #
 # @param qtbot          pytest-qt helper
