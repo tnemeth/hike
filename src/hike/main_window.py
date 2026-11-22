@@ -5,12 +5,16 @@ import tempfile
 from hike import __version__
 from hike.dialogs import GoToDialog
 from hike.geocoder import PlaceSearch
+from hike.image_panel import ImagePanel
 from hike.map_view import MapView
 from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtCore, QtGui, QtWidgets
 from hike.tiles import TileCache, TileLoader
+from hike.underlay import UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
 PLACE_ZOOM = 14
+# Map opacity applied when an image is loaded over an opaque map, percent.
+IMAGE_MAP_OPACITY = 50
 
 # Settings keys of the start position (D13).
 START_LAT_KEY = "start/lat"
@@ -54,10 +58,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.map_view = MapView(self.tile_loader, self)
         self.setCentralWidget(self.map_view)
 
+        self.underlay = UnderlayImage(self.map_view.scene(), self)
+        self.map_view.clicked.connect(self.underlay.handle_click)
+        self.image_panel = ImagePanel(self.underlay, self.map_view, self)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, self.image_panel)
+
         self._create_actions()
         self._create_menus()
         self._create_toolbar()
         self._create_status_bar()
+        self.underlay.changed.connect(self._update_image_actions)
+        self._update_image_actions()
         self.go_to_start_position()
         self.map_view.setFocus()
 
@@ -90,6 +101,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.set_start_action = QAction(self.tr("Set current view as start position"), self)
         self.set_start_action.triggered.connect(self.save_start_position)
 
+        self.open_image_action = QAction(self.tr("&Open image…"), self)
+        self.open_image_action.setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        self.open_image_action.triggered.connect(self.open_image)
+
+        self.show_image_action = QAction(self.tr("Show &image"), self)
+        self.show_image_action.setCheckable(True)
+        self.show_image_action.setChecked(True)
+        self.show_image_action.toggled.connect(self.underlay.set_visible)
+
+        self.remove_image_action = QAction(self.tr("&Remove image"), self)
+        self.remove_image_action.triggered.connect(self.underlay.remove)
+
         self.about_action = QAction(self.tr("&About Hike"), self)
         self.about_action.triggered.connect(self.show_about)
 
@@ -98,6 +121,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def _create_menus(self):
         file_menu = self.menuBar().addMenu(self.tr("&File"))
+        file_menu.addAction(self.open_image_action)
+        file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
 
         view_menu = self.menuBar().addMenu(self.tr("&View"))
@@ -108,6 +133,10 @@ class MainWindow(QtWidgets.QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(self.go_to_start_action)
         view_menu.addAction(self.set_start_action)
+        view_menu.addSeparator()
+        view_menu.addAction(self.show_image_action)
+        view_menu.addAction(self.remove_image_action)
+        view_menu.addAction(self.image_panel.toggleViewAction())
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         help_menu.addAction(self.about_action)
@@ -128,6 +157,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.search_field.setMaximumWidth(320)
         self.search_field.returnPressed.connect(self.search_place)
         self.main_toolbar.addWidget(self.search_field)
+        self.main_toolbar.addSeparator()
+
+        self.main_toolbar.addWidget(QtWidgets.QLabel(self.tr("Map opacity:")))
+        self.opacity_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal, self)
+        self.opacity_slider.setRange(0, 100)
+        self.opacity_slider.setValue(100)
+        self.opacity_slider.setMaximumWidth(160)
+        self.opacity_slider.setToolTip(self.tr("Lower it to see the image under the map"))
+        self.opacity_slider.valueChanged.connect(
+            lambda value: self.map_view.set_map_opacity(value / 100.0)
+        )
+        self.main_toolbar.addWidget(self.opacity_slider)
 
     ##
     #  \brief Create the status bar: zoom level and cursor coordinates.
@@ -141,6 +182,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.map_view.cursor_moved.connect(self._show_cursor)
         self._show_zoom(self.map_view.zoom())
         self.statusBar().showMessage(self.tr("Ready"))
+        self.underlay.message.connect(self._show_underlay_message)
 
     # -------------------------------------------------------------- actions
 
@@ -162,6 +204,49 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def go_to(self, lat, lon, zoom):
         self.map_view.set_center(lat, lon, zoom)
+
+    ##
+    #  \brief Ask for an image file and load it under the map.
+    #
+    def open_image(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            self.tr("Open image"),
+            "",
+            self.tr("Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp)"),
+        )
+        if path:
+            self.load_image(path)
+
+    ##
+    #  \brief Load an image under the map, over the visible area (F7).
+    #
+    #       When the map is fully opaque, its opacity is lowered so that the
+    #       image shows through (F8).
+    #
+    # @param path           image file
+    # @return               True on success
+    #
+    def load_image(self, path):
+        if not self.underlay.load(path, self.map_view.visible_world_rect()):
+            QtWidgets.QMessageBox.warning(
+                self, self.tr("Open image"), self.tr("Cannot read the image “{0}”.").format(path)
+            )
+            return False
+        if self.opacity_slider.value() == 100:
+            self.opacity_slider.setValue(IMAGE_MAP_OPACITY)
+        self.show_image_action.setChecked(True)
+        self.image_panel.show()
+        self.statusBar().showMessage(self.tr("Image loaded: {0}").format(path), 10000)
+        return True
+
+    ##
+    #  \brief Enable the image actions according to the underlay state.
+    #
+    def _update_image_actions(self):
+        loaded = self.underlay.has_image()
+        self.show_image_action.setEnabled(loaded)
+        self.remove_image_action.setEnabled(loaded)
 
     ##
     #  \brief Return the saved start position.
@@ -286,6 +371,17 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def _on_search_failed(self, query, message):
         self.statusBar().showMessage(self.tr("Search failed: {0}").format(message))
+
+    ##
+    #  \brief Show a pair entry hint in the status bar.
+    #
+    # @param text           hint; empty clears the status bar
+    #
+    def _show_underlay_message(self, text):
+        if text:
+            self.statusBar().showMessage(text)
+        else:
+            self.statusBar().clearMessage()
 
     ##
     #  \brief Show the zoom level in the status bar.
