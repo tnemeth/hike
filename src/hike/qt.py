@@ -21,7 +21,7 @@ if _REQUESTED_API in ("", "pyqt6"):
         from PyQt6 import QtCore, QtGui, QtWidgets
         from PyQt6.QtCore import pyqtSignal as Signal
         from PyQt6.QtCore import pyqtSlot as Slot
-        from PyQt6.QtGui import QAction, QActionGroup, QShortcut
+        from PyQt6.QtGui import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
 
         QT_API = "pyqt6"
     except ImportError:
@@ -32,7 +32,7 @@ if not QT_API:
     from PyQt5 import QtCore, QtGui, QtWidgets
     from PyQt5.QtCore import pyqtSignal as Signal
     from PyQt5.QtCore import pyqtSlot as Slot
-    from PyQt5.QtWidgets import QAction, QActionGroup, QShortcut
+    from PyQt5.QtWidgets import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
 
     QT_API = "pyqt5"
 
@@ -46,6 +46,8 @@ __all__ = [
     "QShortcut",
     "QT_API",
     "QT_VERSION",
+    "QUndoCommand",
+    "QUndoStack",
     "QtCore",
     "QtGui",
     "QtWidgets",

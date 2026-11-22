@@ -7,9 +7,20 @@ from hike.dialogs import GoToDialog
 from hike.geocoder import PlaceSearch
 from hike.image_panel import ImagePanel
 from hike.map_view import MapView
-from hike.qt import BINDING_VERSION, QT_API, QT_VERSION, QAction, QtCore, QtGui, QtWidgets
+from hike.qt import (
+    BINDING_VERSION,
+    QT_API,
+    QT_VERSION,
+    QAction,
+    QtCore,
+    QtGui,
+    QtWidgets,
+    QUndoStack,
+)
 from hike.tiles import TileCache, TileLoader
-from hike.underlay import UnderlayImage
+from hike.track import Track, format_length
+from hike.track_layer import TrackEditor, TrackLayer
+from hike.underlay import PICK_NONE, UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
 PLACE_ZOOM = 14
@@ -59,9 +70,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.map_view)
 
         self.underlay = UnderlayImage(self.map_view.scene(), self)
-        self.map_view.clicked.connect(self.underlay.handle_click)
         self.image_panel = ImagePanel(self.underlay, self.map_view, self)
         self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, self.image_panel)
+
+        self.track = Track()
+        self.undo_stack = QUndoStack(self)
+        self.track_layer = TrackLayer(self.track, self.map_view.scene(), self)
+        self.track_editor = TrackEditor(self.track, self.undo_stack, self.map_view, self)
+        self.map_view.clicked.connect(self._on_map_clicked)
+        self.map_view.right_clicked.connect(self.track_editor.right_click)
+        self.map_view.press_handler = self._on_map_pressed
 
         self._create_actions()
         self._create_menus()
@@ -69,6 +87,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._create_status_bar()
         self.underlay.changed.connect(self._update_image_actions)
         self._update_image_actions()
+        self.track.subscribe(self._on_track_changed)
+        self._on_track_changed()
         self.go_to_start_position()
         self.map_view.setFocus()
 
@@ -113,6 +133,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.remove_image_action = QAction(self.tr("&Remove image"), self)
         self.remove_image_action.triggered.connect(self.underlay.remove)
 
+        self.undo_action = self.undo_stack.createUndoAction(self, self.tr("&Undo"))
+        self.undo_action.setShortcut(QtGui.QKeySequence.StandardKey.Undo)
+        self.redo_action = self.undo_stack.createRedoAction(self, self.tr("&Redo"))
+        self.redo_action.setShortcut(QtGui.QKeySequence.StandardKey.Redo)
+
+        self.draw_action = QAction(self.tr("&Draw track"), self)
+        self.draw_action.setCheckable(True)
+        self.draw_action.setShortcut(QtGui.QKeySequence("T"))
+        self.draw_action.setToolTip(
+            self.tr(
+                "Click: add a waypoint (on the track: insert it). "
+                "Drag a waypoint: move it. Right-click: delete it."
+            )
+        )
+        self.draw_action.toggled.connect(self._set_draw_mode)
+        self.image_panel.adjust_button.toggled.connect(self._on_adjust_toggled)
+
+        self.clear_track_action = QAction(self.tr("&Clear track"), self)
+        self.clear_track_action.triggered.connect(self.track_editor.clear)
+
         self.about_action = QAction(self.tr("&About Hike"), self)
         self.about_action.triggered.connect(self.show_about)
 
@@ -124,6 +164,13 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu.addAction(self.open_image_action)
         file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
+
+        edit_menu = self.menuBar().addMenu(self.tr("&Edit"))
+        edit_menu.addAction(self.undo_action)
+        edit_menu.addAction(self.redo_action)
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.draw_action)
+        edit_menu.addAction(self.clear_track_action)
 
         view_menu = self.menuBar().addMenu(self.tr("&View"))
         view_menu.addAction(self.zoom_in_action)
@@ -142,13 +189,18 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu.addAction(self.about_action)
 
     ##
-    #  \brief Create the main toolbar: zoom buttons and place search.
+    #  \brief Create the main toolbar: zoom buttons, track drawing, place
+    #         search and map opacity.
     #
     def _create_toolbar(self):
         self.main_toolbar = self.addToolBar(self.tr("Main"))
         self.main_toolbar.setObjectName("main_toolbar")
         self.main_toolbar.addAction(self.zoom_in_action)
         self.main_toolbar.addAction(self.zoom_out_action)
+        self.main_toolbar.addSeparator()
+        self.main_toolbar.addAction(self.draw_action)
+        self.main_toolbar.addAction(self.undo_action)
+        self.main_toolbar.addAction(self.redo_action)
         self.main_toolbar.addSeparator()
 
         self.search_field = QtWidgets.QLineEdit(self)
@@ -171,11 +223,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.main_toolbar.addWidget(self.opacity_slider)
 
     ##
-    #  \brief Create the status bar: zoom level and cursor coordinates.
+    #  \brief Create the status bar: track length, cursor coordinates and
+    #         zoom level.
     #
     def _create_status_bar(self):
+        self.length_label = QtWidgets.QLabel(self)
         self.zoom_label = QtWidgets.QLabel(self)
         self.cursor_label = QtWidgets.QLabel(self)
+        self.statusBar().addPermanentWidget(self.length_label)
         self.statusBar().addPermanentWidget(self.cursor_label)
         self.statusBar().addPermanentWidget(self.zoom_label)
         self.map_view.zoom_changed.connect(self._show_zoom)
@@ -371,6 +426,63 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def _on_search_failed(self, query, message):
         self.statusBar().showMessage(self.tr("Search failed: {0}").format(message))
+
+    ##
+    #  \brief Route a map click: calibration pair entry first, then track.
+    #
+    # @param x              world abscissa of the click
+    # @param y              world ordinate of the click
+    #
+    def _on_map_clicked(self, x, y):
+        if not self.underlay.handle_click(x, y):
+            self.track_editor.click(x, y)
+
+    ##
+    #  \brief Let the track editor grab a waypoint, unless a calibration
+    #         pair is being entered.
+    #
+    # @param x              world abscissa of the press
+    # @param y              world ordinate of the press
+    # @return               gesture, or None
+    #
+    def _on_map_pressed(self, x, y):
+        if self.underlay.pick_step() != PICK_NONE:
+            return None
+        return self.track_editor.press(x, y)
+
+    ##
+    #  \brief Turn the "Draw track" mode on or off.
+    #
+    #       Drawing and adjusting the image with the mouse exclude each
+    #       other.
+    #
+    # @param enabled        True to draw the track
+    #
+    def _set_draw_mode(self, enabled):
+        self.track_editor.set_enabled(enabled)
+        if enabled:
+            self.image_panel.adjust_button.setChecked(False)
+            self.statusBar().showMessage(self.draw_action.toolTip(), 10000)
+        else:
+            self.statusBar().clearMessage()
+
+    ##
+    #  \brief Leave the "Draw track" mode when the image "Adjust" mode starts.
+    #
+    # @param enabled        True when the "Adjust" mode is turned on
+    #
+    def _on_adjust_toggled(self, enabled):
+        if enabled:
+            self.draw_action.setChecked(False)
+
+    ##
+    #  \brief Show the track length and update the track actions.
+    #
+    def _on_track_changed(self):
+        self.length_label.setText(
+            self.tr("Length: {0}").format(format_length(self.track.length_metres()))
+        )
+        self.clear_track_action.setEnabled(len(self.track) > 0)
 
     ##
     #  \brief Show a pair entry hint in the status bar.

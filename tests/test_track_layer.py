@@ -1,0 +1,351 @@
+# Track drawing tests: layer items, editor gestures, undo / redo and main
+# window integration (no network).
+
+import pytest
+
+pytest.importorskip("pytestqt")
+
+from hike import geo  # noqa: E402
+from hike.main_window import MainWindow  # noqa: E402
+from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
+from hike.track import Track  # noqa: E402
+from hike.track_layer import END_COLOR, START_COLOR, TrackEditor, TrackLayer  # noqa: E402
+from hike.underlay import PICK_IMAGE  # noqa: E402
+
+Qt = QtCore.Qt
+EVENT = QtCore.QEvent.Type
+LEFT = Qt.MouseButton.LeftButton
+RIGHT = Qt.MouseButton.RightButton
+NONE = Qt.MouseButton.NoButton
+
+
+##
+#  \brief Send a mouse event to a widget.
+#
+#       QTest.mouseMove() does not carry the pressed button under Qt 5, so
+#       events are built directly.
+#
+# @param widget         receiving widget
+# @param kind           QEvent type (press, move or release)
+# @param pos            QPoint in widget coordinates
+# @param button         button that changed state
+# @param buttons        buttons held during the event
+#
+def send_mouse(widget, kind, pos, button, buttons):
+    local = QtCore.QPointF(pos)
+    global_pos = QtCore.QPointF(widget.mapToGlobal(pos))
+    event = QtGui.QMouseEvent(
+        kind, local, global_pos, button, buttons, Qt.KeyboardModifier.NoModifier
+    )
+    QtWidgets.QApplication.sendEvent(widget, event)
+
+
+##
+#  \brief Click on the map view.
+#
+# @param view           MapView
+# @param pos            QPoint in viewport pixels
+# @param button         mouse button
+#
+def click(view, pos, button=LEFT):
+    viewport = view.viewport()
+    send_mouse(viewport, EVENT.MouseButtonPress, pos, button, button)
+    send_mouse(viewport, EVENT.MouseButtonRelease, pos, button, NONE)
+
+
+##
+#  \brief Drag on the map view with the left button.
+#
+# @param view           MapView
+# @param start          QPoint where the button is pressed
+# @param end            QPoint where it is released
+#
+def drag(view, start, end):
+    viewport = view.viewport()
+    send_mouse(viewport, EVENT.MouseButtonPress, start, LEFT, LEFT)
+    send_mouse(viewport, EVENT.MouseMove, end, NONE, LEFT)
+    send_mouse(viewport, EVENT.MouseButtonRelease, end, LEFT, NONE)
+
+
+##
+#  \brief Convert a waypoint to viewport pixels.
+#
+# @param view           MapView
+# @param point          (lat, lon)
+# @return               QPoint
+#
+def to_pixels(view, point):
+    x, y = geo.latlon_to_world(*point)
+    center = view.center_world()
+    scale = geo.zoom_scale(view.zoom())
+    rect = view.viewport().rect()
+    return QtCore.QPoint(
+        round(rect.width() / 2.0 + (x - center.x()) * scale),
+        round(rect.height() / 2.0 + (y - center.y()) * scale),
+    )
+
+
+##
+#  \brief Return the world position of a viewport point.
+#
+# @param view           MapView
+# @param pos            QPoint
+# @return               (x, y) world coordinates
+#
+def to_world(view, pos):
+    world = view._viewport_to_world(QtCore.QPointF(pos))
+    return world.x(), world.y()
+
+
+##
+#  \brief Provide a shown main window using fake services.
+#
+# @param qtbot          pytest-qt helper
+# @param tile_loader    loader using the fake tile server
+# @param tmp_path       pytest temporary directory
+# @return               MainWindow, centred on (45, 5) at zoom 14
+#
+@pytest.fixture
+def window(qtbot, tile_loader, tmp_path):
+    settings = QtCore.QSettings(str(tmp_path / "hike.ini"), QtCore.QSettings.Format.IniFormat)
+    win = MainWindow(tile_loader=tile_loader, settings=settings)
+    qtbot.addWidget(win)
+    win.resize(1200, 800)
+    win.show()
+    qtbot.waitExposed(win)
+    win.go_to(45.0, 5.0, 14)
+    return win
+
+
+##
+#  \brief Provide the window in "Draw track" mode with three waypoints.
+#
+#       The first segment is horizontal, the second one vertical, both
+#       100 pixels long or more.
+#
+#       Under the offscreen platform with Qt 5, the window can be wider
+#       than its size and is laid out again when the length label grows,
+#       which moves the viewport centre. The world position of each click
+#       is therefore recorded at click time, and the returned pixel
+#       positions are computed again from the waypoints.
+#
+# @param window         main window
+# @return               (window, pixel positions of the three waypoints)
+#
+@pytest.fixture
+def drawn(window):
+    window.draw_action.setChecked(True)
+    view = window.map_view
+    center = view.viewport().rect().center()
+    offsets = ((-200, 0), (-100, 0), (-100, 150))
+    window.clicked_world = []
+    for dx, dy in offsets:
+        pos = center + QtCore.QPoint(dx, dy)
+        window.clicked_world.append(to_world(view, pos))
+        click(view, pos)
+    positions = [to_pixels(view, point) for point in window.track.points()]
+    return window, positions
+
+
+##
+#  \brief The layer draws one disc per waypoint and one line.
+#
+# @param qapp           QApplication fixture from pytest-qt
+#
+def test_layer_items(qapp):
+    scene = QtWidgets.QGraphicsScene()
+    track = Track()
+    layer = TrackLayer(track, scene)
+    assert layer.point_items() == []
+    assert layer.line_item() is None
+    track.append((45.0, 5.0))
+    assert len(layer.point_items()) == 1
+    assert layer.line_item() is None
+    track.append((45.0, 5.1))
+    track.append((45.1, 5.1))
+    discs = layer.point_items()
+    assert len(discs) == 3
+    assert discs[0].brush().color() == QtGui.QColor(START_COLOR)
+    assert discs[-1].brush().color() == QtGui.QColor(END_COLOR)
+    assert layer.line_item() is not None
+    track.clear()
+    assert scene.items() == []
+
+
+##
+#  \brief The editor ignores the mouse while disabled.
+#
+# @param qapp           QApplication fixture from pytest-qt
+#
+def test_editor_disabled(qapp):
+    track = Track()
+    stack = QUndoStack()
+
+    class FakeView:
+        def zoom(self):
+            return 14
+
+    editor = TrackEditor(track, stack, FakeView())
+    assert not editor.click(128.0, 90.0)
+    assert len(track) == 0
+    editor.set_enabled(True)
+    assert editor.click(128.0, 90.0)
+    assert len(track) == 1
+    assert stack.count() == 1
+
+
+##
+#  \brief Outside "Draw track" mode, clicks do not add waypoints.
+#
+# @param window         main window under test
+#
+def test_click_without_draw_mode(window):
+    click(window.map_view, QtCore.QPoint(300, 300))
+    assert len(window.track) == 0
+
+
+##
+#  \brief Clicks in "Draw track" mode append waypoints (F14).
+#
+# @param drawn          window with three waypoints
+#
+def test_click_appends(drawn):
+    window, _ = drawn
+    assert len(window.track) == 3
+    for point, world in zip(window.track.points(), window.clicked_world, strict=True):
+        assert geo.latlon_to_world(*point) == pytest.approx(world)
+    assert len(window.track_layer.point_items()) == 3
+
+
+##
+#  \brief A click near a segment inserts a waypoint into it (F15).
+#
+# @param drawn          window with three waypoints
+#
+def test_click_on_segment_inserts(drawn):
+    window, positions = drawn
+    middle = (positions[0] + positions[1]) / 2 + QtCore.QPoint(0, 3)
+    click(window.map_view, middle)
+    points = window.track.points()
+    assert len(points) == 4
+    # Projected onto the segment, between the first two waypoints.
+    _, y = geo.latlon_to_world(*points[1])
+    _, y0 = geo.latlon_to_world(*points[0])
+    assert y == pytest.approx(y0)
+    assert window.undo_stack.undoText() == "Insert waypoint"
+
+
+##
+#  \brief Dragging a waypoint moves it, as one undoable step (F16).
+#
+# @param drawn          window with three waypoints
+#
+def test_drag_moves_point(drawn):
+    window, positions = drawn
+    view = window.map_view
+    center_before = view.center_world()
+    count = window.undo_stack.count()
+    target = positions[1] + QtCore.QPoint(20, -40)
+    expected = to_world(view, target)
+    drag(view, positions[1], target)
+    assert view.center_world() == center_before
+    assert geo.latlon_to_world(*window.track.points()[1]) == pytest.approx(expected)
+    assert window.undo_stack.count() == count + 1
+    assert window.undo_stack.undoText() == "Move waypoint"
+
+
+##
+#  \brief Dragging away from waypoints still pans the map.
+#
+# @param drawn          window with three waypoints
+#
+def test_drag_elsewhere_pans(drawn):
+    window, _ = drawn
+    view = window.map_view
+    before = view.center_world()
+    drag(view, QtCore.QPoint(900, 600), QtCore.QPoint(850, 600))
+    assert view.center_world() != before
+    assert len(window.track) == 3
+
+
+##
+#  \brief A right click on a waypoint deletes it (F17).
+#
+# @param drawn          window with three waypoints
+#
+def test_right_click_deletes(drawn):
+    window, positions = drawn
+    view = window.map_view
+    click(view, positions[1], RIGHT)
+    assert len(window.track) == 2
+    assert len(window.track.segments()) == 1
+    click(view, QtCore.QPoint(1000, 100), RIGHT)
+    assert len(window.track) == 2
+
+
+##
+#  \brief Undo and redo walk through the operations (F18).
+#
+# @param drawn          window with three waypoints
+#
+def test_undo_redo(drawn):
+    window, positions = drawn
+    full = window.track.points()
+    click(window.map_view, positions[0], RIGHT)
+    assert len(window.track) == 2
+    window.undo_action.trigger()
+    assert window.track.points() == full
+    window.undo_action.trigger()
+    assert len(window.track) == 2
+    window.redo_action.trigger()
+    assert window.track.points() == full
+    window.clear_track_action.trigger()
+    assert len(window.track) == 0
+    window.undo_action.trigger()
+    assert window.track.points() == full
+
+
+##
+#  \brief The status bar shows the track length (F19).
+#
+# @param drawn          window with three waypoints
+#
+def test_length_label(drawn):
+    window, _ = drawn
+    assert window.length_label.text().startswith("Length: ")
+    assert window.length_label.text() != "Length: 0 m"
+    window.clear_track_action.trigger()
+    assert window.length_label.text() == "Length: 0 m"
+    assert not window.clear_track_action.isEnabled()
+
+
+##
+#  \brief "Draw track" and the image "Adjust" mode exclude each other.
+#
+# @param window         main window under test
+#
+def test_draw_and_adjust_exclusive(window):
+    adjust = window.image_panel.adjust_button
+    adjust.setEnabled(True)
+    window.draw_action.setChecked(True)
+    adjust.setChecked(True)
+    assert not window.draw_action.isChecked()
+    assert not window.track_editor.is_enabled()
+    window.draw_action.setChecked(True)
+    assert not adjust.isChecked()
+
+
+##
+#  \brief A calibration pair entry takes the clicks before the track.
+#
+# @param drawn          window with three waypoints
+#
+def test_pair_entry_has_priority(drawn, monkeypatch):
+    window, positions = drawn
+    used = []
+    monkeypatch.setattr(window.underlay, "pick_step", lambda: PICK_IMAGE)
+    monkeypatch.setattr(window.underlay, "handle_click", lambda x, y: used.append((x, y)) or True)
+    click(window.map_view, QtCore.QPoint(1000, 100))
+    click(window.map_view, positions[1])
+    assert len(used) == 2
+    assert len(window.track) == 3

@@ -60,13 +60,14 @@ def test_window_title(window):
 
 
 ##
-#  \brief The menu bar holds the File, View and Help menus, in this order.
+#  \brief The menu bar holds the File, Edit, View and Help menus, in this
+#         order.
 #
 # @param window         main window under test
 #
 def test_menus_exist(window):
     titles = [action.text() for action in window.menuBar().actions()]
-    assert titles == ["&File", "&View", "&Help"]
+    assert titles == ["&File", "&Edit", "&View", "&Help"]
 
 
 ##
