@@ -41,6 +41,8 @@ class MapView(QtWidgets.QGraphicsView):
     view_changed = Signal()
     ## Emitted with the world point (x, y) of a left click without drag.
     clicked = Signal(float, float)
+    ## Emitted with the world point (x, y) of a right click.
+    right_clicked = Signal(float, float)
 
     ##
     #  \brief Create the view.
@@ -65,6 +67,14 @@ class MapView(QtWidgets.QGraphicsView):
         ## Callable (steps, modifiers, x, y) → bool, given wheel events with
         #  Ctrl or Shift held; returning True consumes the event.
         self.wheel_handler = None
+        ## Callable (x, y) in world units, called on a left-button press. It
+        #  returns a gesture object taking over the drag, or None to keep
+        #  the normal behaviour. A gesture has move(x, y), called with the
+        #  world position of the cursor while dragging, and release(),
+        #  called when the button is released. A press taken by a gesture
+        #  never emits clicked.
+        self.press_handler = None
+        self._gesture = None
 
         scene = QtWidgets.QGraphicsScene(self)
         scene.setBackgroundBrush(QtGui.QColor("#e0dfdf"))
@@ -234,6 +244,8 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Start a drag on left-button press.
     #
+    #       The press_handler, if any, may take the drag over with a gesture.
+    #
     # @param event          mouse event
     #
     def mousePressEvent(self, event):
@@ -241,12 +253,20 @@ class MapView(QtWidgets.QGraphicsView):
             self._drag_origin = _event_pos(event)
             self._press_pos = self._drag_origin
             self._dragged = False
+            self._gesture = None
+            if self.press_handler is not None:
+                world = self._viewport_to_world(self._press_pos)
+                self._gesture = self.press_handler(world.x(), world.y())
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.RightButton:
             event.accept()
             return
         super().mousePressEvent(event)
 
     ##
-    #  \brief Drag (pan, or drag_handler) and report the cursor position.
+    #  \brief Drag (pan, gesture or drag_handler) and report the cursor
+    #         position.
     #
     #       A move shorter than CLICK_TOLERANCE pixels from the press does
     #       not start a drag, so a slightly shaky click stays a click.
@@ -264,7 +284,10 @@ class MapView(QtWidgets.QGraphicsView):
             if self._dragged:
                 delta = pos - self._drag_origin
                 self._drag_origin = pos
-                if self.drag_handler is not None:
+                if self._gesture is not None:
+                    world = self._viewport_to_world(pos)
+                    self._gesture.move(world.x(), world.y())
+                elif self.drag_handler is not None:
                     scale = geo.zoom_scale(self._zoom)
                     self.drag_handler(delta.x() / scale, delta.y() / scale)
                 else:
@@ -274,19 +297,27 @@ class MapView(QtWidgets.QGraphicsView):
         super().mouseMoveEvent(event)
 
     ##
-    #  \brief End a drag, or report a click, on left-button release.
+    #  \brief End a drag or a gesture, or report a click, on button release.
     #
     # @param event          mouse event
     #
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self._drag_origin is not None:
-            if not self._dragged:
+            gesture, self._gesture = self._gesture, None
+            if gesture is not None:
+                gesture.release()
+            elif not self._dragged:
                 world = self._viewport_to_world(_event_pos(event))
                 self.clicked.emit(world.x(), world.y())
             self._drag_origin = None
             self._press_pos = None
             self._dragged = False
             self.viewport().unsetCursor()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.RightButton:
+            world = self._viewport_to_world(_event_pos(event))
+            self.right_clicked.emit(world.x(), world.y())
             event.accept()
             return
         super().mouseReleaseEvent(event)
