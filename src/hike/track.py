@@ -1,0 +1,335 @@
+# Track model: waypoints and the segments joining them (requirements F14
+# to F19).
+#
+# Waypoints are stored as (lat, lon) in degrees. Each segment holds its own
+# geometry, a list of (lat, lon) points from one waypoint to the next. For
+# now every segment is a straight line; routing (lot 5) will replace the
+# geometry of routed segments.
+#
+# This module does not use Qt, so it can be tested without a display (N7).
+
+import math
+from dataclasses import dataclass
+
+from hike import geo
+
+# Segment modes (F23). Only straight lines exist until routing is added.
+STRAIGHT = "straight"
+
+# Mean Earth radius, metres (IUGG).
+EARTH_RADIUS = 6371008.8
+
+
+##
+#  \brief Part of the track between two consecutive waypoints.
+#
+#       Immutable, so snapshots of a track can share segments.
+#
+@dataclass(frozen=True)
+class Segment:
+    ## Points from the start waypoint to the end waypoint, as (lat, lon).
+    geometry: tuple
+    ## Segment mode, e.g. STRAIGHT.
+    mode: str = STRAIGHT
+
+
+##
+#  \brief Return the great-circle distance between two points.
+#
+# @param a              first point (lat, lon), degrees
+# @param b              second point (lat, lon), degrees
+# @return               distance in metres (haversine formula)
+#
+def distance_metres(a, b):
+    lat1, lon1 = map(math.radians, a)
+    lat2, lon2 = map(math.radians, b)
+    h = (
+        math.sin((lat2 - lat1) / 2.0) ** 2
+        + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2.0) ** 2
+    )
+    return 2.0 * EARTH_RADIUS * math.asin(min(1.0, math.sqrt(h)))
+
+
+##
+#  \brief Format a length for display.
+#
+# @param metres         length in metres (>= 0)
+# @return               "850 m" below one kilometre, "12.34 km" above
+#
+def format_length(metres):
+    if metres < 1000.0:
+        return f"{metres:.0f} m"
+    return f"{metres / 1000.0:.2f} km"
+
+
+##
+#  \brief Project a point onto a line segment, in a plane.
+#
+# @param p              point (x, y)
+# @param a              segment start (x, y)
+# @param b              segment end (x, y)
+# @return               (squared distance from p to the projection,
+#                       projected point (x, y))
+#
+def _project(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dy * dy
+    t = 0.0
+    if length2 > 0.0:
+        t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2
+        t = min(1.0, max(0.0, t))
+    q = (a[0] + t * dx, a[1] + t * dy)
+    return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, q
+
+
+##
+#  \brief Ordered waypoints and their segments.
+#
+#       There is always one segment fewer than waypoints. Listeners
+#       registered with subscribe() are called after every change.
+#
+class Track:
+    ##
+    #  \brief Create an empty track.
+    #
+    def __init__(self):
+        self._points = []
+        self._segments = []
+        self._listeners = []
+
+    # ----------------------------------------------------------------- state
+
+    ##
+    #  \brief Register a function called after every change.
+    #
+    # @param callback       callable without argument
+    #
+    def subscribe(self, callback):
+        self._listeners.append(callback)
+
+    ##
+    #  \brief Return the waypoints.
+    #
+    # @return               list of (lat, lon)
+    #
+    def points(self):
+        return list(self._points)
+
+    ##
+    #  \brief Return the segments.
+    #
+    # @return               list of Segment; segment i joins waypoints i and
+    #                       i + 1
+    #
+    def segments(self):
+        return list(self._segments)
+
+    ##
+    #  \brief Return the number of waypoints.
+    #
+    # @return               waypoint count
+    #
+    def __len__(self):
+        return len(self._points)
+
+    ##
+    #  \brief Return the total length of the track.
+    #
+    # @return               length in metres, following the segment
+    #                       geometries
+    #
+    def length_metres(self):
+        total = 0.0
+        for segment in self._segments:
+            geometry = segment.geometry
+            for a, b in zip(geometry, geometry[1:], strict=False):
+                total += distance_metres(a, b)
+        return total
+
+    ##
+    #  \brief Return an immutable copy of the track, for undo.
+    #
+    # @return               opaque snapshot accepted by restore()
+    #
+    def snapshot(self):
+        return tuple(self._points), tuple(self._segments)
+
+    ##
+    #  \brief Go back to a snapshot.
+    #
+    # @param snapshot       value returned by snapshot()
+    #
+    def restore(self, snapshot):
+        points, segments = snapshot
+        self._points = list(points)
+        self._segments = list(segments)
+        self._notify()
+
+    # ------------------------------------------------------------ operations
+
+    ##
+    #  \brief Add a waypoint at the end of the track (F14).
+    #
+    # @param point          (lat, lon), degrees
+    #
+    def append(self, point):
+        point = _as_point(point)
+        if self._points:
+            self._segments.append(self._make_segment(self._points[-1], point, STRAIGHT))
+        self._points.append(point)
+        self._notify()
+
+    ##
+    #  \brief Insert a waypoint, splitting a segment (F15).
+    #
+    #       Both new segments keep the mode of the split segment.
+    #
+    # @param index          index of the new waypoint, [1, len(track) - 1]
+    # @param point          (lat, lon), degrees
+    #
+    def insert(self, index, point):
+        if not 1 <= index < len(self._points):
+            raise IndexError(f"cannot insert a waypoint at index {index}")
+        point = _as_point(point)
+        mode = self._segments[index - 1].mode
+        before = self._make_segment(self._points[index - 1], point, mode)
+        after = self._make_segment(point, self._points[index], mode)
+        self._segments[index - 1 : index] = [before, after]
+        self._points.insert(index, point)
+        self._notify()
+
+    ##
+    #  \brief Move a waypoint; its segments are recomputed (F16).
+    #
+    # @param index          waypoint index, [0, len(track) - 1]
+    # @param point          new position (lat, lon), degrees
+    #
+    def move(self, index, point):
+        self._check_index(index)
+        self._points[index] = _as_point(point)
+        if index > 0:
+            self._rebuild(index - 1)
+        if index < len(self._segments):
+            self._rebuild(index)
+        self._notify()
+
+    ##
+    #  \brief Delete a waypoint; its two segments are merged (F17).
+    #
+    #       The merged segment keeps the mode of the segment before the
+    #       removed waypoint.
+    #
+    # @param index          waypoint index, [0, len(track) - 1]
+    #
+    def remove(self, index):
+        self._check_index(index)
+        del self._points[index]
+        if index == 0:
+            del self._segments[:1]
+        elif index > len(self._segments) - 1:
+            del self._segments[-1]
+        else:
+            mode = self._segments[index - 1].mode
+            merged = self._make_segment(self._points[index - 1], self._points[index], mode)
+            self._segments[index - 1 : index + 1] = [merged]
+        self._notify()
+
+    ##
+    #  \brief Remove every waypoint.
+    #
+    def clear(self):
+        self._points = []
+        self._segments = []
+        self._notify()
+
+    # ------------------------------------------------------------- searching
+
+    ##
+    #  \brief Find the waypoint closest to a world point.
+    #
+    # @param x              world abscissa
+    # @param y              world ordinate
+    # @param tolerance      maximum distance, world units
+    # @return               waypoint index, or None when none is close enough
+    #
+    def nearest_point(self, x, y, tolerance):
+        best, best_d2 = None, tolerance * tolerance
+        for index, point in enumerate(self._points):
+            px, py = geo.latlon_to_world(*point)
+            d2 = (px - x) ** 2 + (py - y) ** 2
+            if d2 <= best_d2:
+                best, best_d2 = index, d2
+        return best
+
+    ##
+    #  \brief Find the segment passing closest to a world point.
+    #
+    # @param x              world abscissa
+    # @param y              world ordinate
+    # @param tolerance      maximum distance, world units
+    # @return               (segment index, closest point on it as (lat, lon)),
+    #                       or None when no segment is close enough
+    #
+    def nearest_segment(self, x, y, tolerance):
+        best, best_d2 = None, tolerance * tolerance
+        for index, segment in enumerate(self._segments):
+            world = [geo.latlon_to_world(*point) for point in segment.geometry]
+            for a, b in zip(world, world[1:], strict=False):
+                d2, q = _project((x, y), a, b)
+                if d2 <= best_d2:
+                    best, best_d2 = (index, q), d2
+        if best is None:
+            return None
+        index, (qx, qy) = best
+        return index, geo.world_to_latlon(qx, qy)
+
+    # -------------------------------------------------------------- helpers
+
+    ##
+    #  \brief Build the segment joining two waypoints.
+    #
+    # @param a              start waypoint (lat, lon)
+    # @param b              end waypoint (lat, lon)
+    # @param mode           segment mode
+    # @return               Segment
+    #
+    def _make_segment(self, a, b, mode):
+        return Segment((a, b), mode)
+
+    ##
+    #  \brief Recompute one segment from its waypoints, keeping its mode.
+    #
+    # @param index          segment index, [0, len(segments) - 1]
+    #
+    def _rebuild(self, index):
+        mode = self._segments[index].mode
+        self._segments[index] = self._make_segment(
+            self._points[index], self._points[index + 1], mode
+        )
+
+    ##
+    #  \brief Check a waypoint index.
+    #
+    # @param index          waypoint index
+    #
+    def _check_index(self, index):
+        if not 0 <= index < len(self._points):
+            raise IndexError(f"no waypoint at index {index}")
+
+    ##
+    #  \brief Call the listeners.
+    #
+    def _notify(self):
+        for callback in self._listeners:
+            callback()
+
+
+##
+#  \brief Normalise a point to a tuple of floats.
+#
+# @param point          (lat, lon)
+# @return               (float, float)
+#
+def _as_point(point):
+    lat, lon = point
+    return float(lat), float(lon)
