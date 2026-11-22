@@ -10,7 +10,6 @@ from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
 from hike.track import Track  # noqa: E402
 from hike.track_layer import END_COLOR, START_COLOR, TrackEditor, TrackLayer  # noqa: E402
-from hike.underlay import PICK_IMAGE  # noqa: E402
 
 Qt = QtCore.Qt
 EVENT = QtCore.QEvent.Type
@@ -320,22 +319,6 @@ def test_length_label(drawn):
 
 
 ##
-#  \brief "Draw track" and the image "Adjust" mode exclude each other.
-#
-# @param window         main window under test
-#
-def test_draw_and_adjust_exclusive(window):
-    adjust = window.image_panel.adjust_button
-    adjust.setEnabled(True)
-    window.draw_action.setChecked(True)
-    adjust.setChecked(True)
-    assert not window.draw_action.isChecked()
-    assert not window.track_editor.is_enabled()
-    window.draw_action.setChecked(True)
-    assert not adjust.isChecked()
-
-
-##
 #  \brief A calibration pair entry takes the clicks before the track.
 #
 # @param drawn          window with three waypoints
@@ -343,7 +326,7 @@ def test_draw_and_adjust_exclusive(window):
 def test_pair_entry_has_priority(drawn, monkeypatch):
     window, positions = drawn
     used = []
-    monkeypatch.setattr(window.underlay, "pick_step", lambda: PICK_IMAGE)
+    monkeypatch.setattr(window.underlay, "is_picking", lambda: True)
     monkeypatch.setattr(window.underlay, "handle_click", lambda x, y: used.append((x, y)) or True)
     click(window.map_view, QtCore.QPoint(1000, 100))
     click(window.map_view, positions[1])

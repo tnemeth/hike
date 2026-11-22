@@ -1,12 +1,12 @@
-# Side panel controlling the underlay image: lock, adjust mode, scale,
-# rotation and control point pairs (requirements F9 to F12).
+# Side panel controlling the underlay image: control point pairs, preview,
+# merge, stacking and manual retouch (requirements F9 to F12, decision D16).
 
 from hike import geo
-from hike.qt import QtCore, QtWidgets
+from hike.qt import QAction, QtCore, QtWidgets
 
 Qt = QtCore.Qt
 
-# Mouse wheel adjustments in "Adjust" mode, per wheel notch.
+# Mouse wheel adjustments in "advanced" mode, per wheel notch.
 WHEEL_SCALE_FACTOR = 1.02
 WHEEL_ROTATION = 0.5
 
@@ -19,7 +19,7 @@ class ImagePanel(QtWidgets.QDockWidget):
     #  \brief Build the panel.
     #
     # @param underlay       UnderlayImage to control
-    # @param map_view       MapView showing the image
+    # @param map_view       MapView showing the merged image
     # @param parent         parent widget
     #
     def __init__(self, underlay, map_view, parent=None):
@@ -29,15 +29,57 @@ class ImagePanel(QtWidgets.QDockWidget):
         self._underlay = underlay
         self._map_view = map_view
 
-        self.lock_box = QtWidgets.QCheckBox(self.tr("Lock image to map"))
-        self.lock_box.toggled.connect(self._underlay.set_locked)
-
-        self.adjust_button = QtWidgets.QPushButton(self.tr("Adjust with the mouse"))
-        self.adjust_button.setCheckable(True)
-        self.adjust_button.setToolTip(
-            self.tr("Drag: move the image. Ctrl + wheel: scale. Shift + wheel: rotate.")
+        self.preview_action = QAction(self.tr("&Preview"), self)
+        self.preview_action.setCheckable(True)
+        self.preview_action.setToolTip(
+            self.tr("Show the calibrated image on the map while editing the pairs")
         )
-        self.adjust_button.toggled.connect(self._set_adjust_mode)
+        self.preview_action.toggled.connect(self._underlay.set_preview)
+
+        self.merge_action = QAction(self.tr("&Merge image with map"), self)
+        self.merge_action.setCheckable(True)
+        self.merge_action.setToolTip(
+            self.tr("Put the calibrated image on the map; press again to edit the pairs")
+        )
+        self.merge_action.toggled.connect(self._underlay.set_merged)
+
+        self.preview_action.setIconText(self.tr("Preview"))
+        self.merge_action.setIconText(self.tr("Merge"))
+        self.preview_button = self._tool_button(self.preview_action)
+        self.merge_button = self._tool_button(self.merge_action)
+
+        self.above_box = QtWidgets.QCheckBox(self.tr("Image above map"))
+        self.above_box.toggled.connect(self._underlay.set_above)
+
+        self.pair_list = QtWidgets.QListWidget()
+        self.add_pair_button = QtWidgets.QPushButton(self.tr("Add pair"))
+        self.add_pair_button.setToolTip(
+            self.tr(
+                "Click a point on the image, then the same place on the map. "
+                "Shortcut: Ctrl + click on the image."
+            )
+        )
+        self.add_pair_button.clicked.connect(self._underlay.begin_pair)
+        self.cancel_button = QtWidgets.QPushButton(self.tr("Cancel"))
+        self.cancel_button.setToolTip(self.tr("Cancel the pair being entered (Esc)"))
+        self.cancel_button.clicked.connect(self._underlay.cancel_pair)
+        self.remove_pair_button = QtWidgets.QPushButton(self.tr("Remove"))
+        self.remove_pair_button.clicked.connect(self._remove_selected_pair)
+        self.clear_pairs_button = QtWidgets.QPushButton(self.tr("Clear"))
+        self.clear_pairs_button.clicked.connect(self._underlay.clear_pairs)
+        self.fit_label = QtWidgets.QLabel()
+        self.fit_label.setWordWrap(True)
+        self.hint_label = QtWidgets.QLabel()
+        self.hint_label.setWordWrap(True)
+
+        self.advanced_box = QtWidgets.QCheckBox(self.tr("Advanced"))
+        self.advanced_box.setToolTip(
+            self.tr(
+                "Retouch the merged image by hand: drag it, Ctrl + wheel to scale, "
+                "Shift + wheel to rotate"
+            )
+        )
+        self.advanced_box.toggled.connect(self._underlay.set_advanced)
 
         self.scale_box = QtWidgets.QDoubleSpinBox()
         self.scale_box.setRange(0.001, 100000.0)
@@ -55,45 +97,60 @@ class ImagePanel(QtWidgets.QDockWidget):
         self.rotation_box.setKeyboardTracking(False)
         self.rotation_box.valueChanged.connect(self._apply_scale_rotation)
 
-        self.pair_list = QtWidgets.QListWidget()
-        self.add_pair_button = QtWidgets.QPushButton(self.tr("Add pair"))
-        self.add_pair_button.clicked.connect(self._underlay.begin_pair)
-        self.remove_pair_button = QtWidgets.QPushButton(self.tr("Remove"))
-        self.remove_pair_button.clicked.connect(self._remove_selected_pair)
-        self.clear_pairs_button = QtWidgets.QPushButton(self.tr("Clear"))
-        self.clear_pairs_button.clicked.connect(self._underlay.clear_pairs)
-        self.fit_label = QtWidgets.QLabel()
-        self.fit_label.setWordWrap(True)
-        self.hint_label = QtWidgets.QLabel()
-        self.hint_label.setWordWrap(True)
+        modes = QtWidgets.QHBoxLayout()
+        modes.addWidget(self.preview_button)
+        modes.addWidget(self.merge_button)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.add_pair_button)
+        buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.remove_pair_button)
+        buttons.addWidget(self.clear_pairs_button)
 
         form = QtWidgets.QFormLayout()
         form.addRow(self.tr("Scale:"), self.scale_box)
         form.addRow(self.tr("Rotation:"), self.rotation_box)
-
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.addWidget(self.add_pair_button)
-        buttons.addWidget(self.remove_pair_button)
-        buttons.addWidget(self.clear_pairs_button)
+        self.advanced_group = QtWidgets.QWidget()
+        self.advanced_group.setLayout(form)
+        self.advanced_group.setVisible(False)
 
         layout = QtWidgets.QVBoxLayout()
-        layout.addWidget(self.lock_box)
-        layout.addWidget(self.adjust_button)
-        layout.addLayout(form)
         layout.addWidget(QtWidgets.QLabel(self.tr("Control point pairs:")))
         layout.addWidget(self.pair_list)
         layout.addLayout(buttons)
         layout.addWidget(self.fit_label)
         layout.addWidget(self.hint_label)
+        layout.addLayout(modes)
+        layout.addWidget(self.above_box)
+        layout.addWidget(self.advanced_box)
+        layout.addWidget(self.advanced_group)
         layout.addStretch(1)
 
         body = QtWidgets.QWidget()
         body.setLayout(layout)
         self.setWidget(body)
 
+        self._map_view.wheel_handler = self._on_wheel
         self._underlay.changed.connect(self.refresh)
         self._underlay.message.connect(self.hint_label.setText)
         self.refresh()
+
+    ##
+    #  \brief Create a text button driven by an action.
+    #
+    #       The button shows the short text (iconText) of the action.
+    #
+    # @param action         checkable QAction
+    # @return               QToolButton
+    #
+    def _tool_button(self, action):
+        button = QtWidgets.QToolButton()
+        button.setDefaultAction(action)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        button.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
+        )
+        return button
 
     ##
     #  \brief Update every widget from the underlay state.
@@ -101,25 +158,28 @@ class ImagePanel(QtWidgets.QDockWidget):
     def refresh(self):
         underlay = self._underlay
         loaded = underlay.has_image()
-        editable = underlay.is_editable()
+        editable = underlay.can_edit_pairs()
+        calibrated = underlay.is_calibrated()
 
-        self.lock_box.blockSignals(True)
-        self.lock_box.setChecked(underlay.is_locked())
-        self.lock_box.blockSignals(False)
-        self.lock_box.setEnabled(loaded)
+        # The underlay setters ignore unchanged values: no signal loop.
+        self.preview_action.setChecked(underlay.is_preview())
+        self.preview_action.setEnabled(editable and calibrated)
+        self.merge_action.setChecked(underlay.is_merged())
+        self.merge_action.setEnabled(loaded and calibrated)
 
-        if not editable and self.adjust_button.isChecked():
-            self.adjust_button.setChecked(False)
-        for widget in (
-            self.adjust_button,
-            self.scale_box,
-            self.rotation_box,
-            self.add_pair_button,
-            self.remove_pair_button,
-            self.clear_pairs_button,
-        ):
-            widget.setEnabled(editable)
+        self.above_box.setChecked(underlay.is_above())
+        self.advanced_box.setChecked(underlay.is_advanced())
+        self.above_box.setEnabled(loaded)
+        self.advanced_box.setEnabled(loaded)
 
+        self.add_pair_button.setEnabled(editable and not underlay.is_picking())
+        self.cancel_button.setEnabled(underlay.is_picking())
+        self.remove_pair_button.setEnabled(editable and bool(underlay.pairs()))
+        self.clear_pairs_button.setEnabled(editable and bool(underlay.pairs()))
+        self.pair_list.setEnabled(editable)
+
+        self.advanced_group.setVisible(underlay.is_advanced())
+        self.advanced_group.setEnabled(underlay.can_retouch())
         values = underlay.scale_rotation()
         if values is not None:
             for box, value in zip((self.scale_box, self.rotation_box), values, strict=True):
@@ -142,14 +202,21 @@ class ImagePanel(QtWidgets.QDockWidget):
     # @return               text for the fit label
     #
     def _fit_text(self):
-        count = len(self._underlay.pairs())
-        if not self._underlay.has_image():
+        underlay = self._underlay
+        count = len(underlay.pairs())
+        if not underlay.has_image():
             return self.tr("No image loaded.")
-        if count < 2:
+        if not underlay.is_calibrated():
             return self.tr("Add at least two pairs to calibrate the image.")
         kind = self.tr("similarity") if count == 2 else self.tr("affine")
-        residual = self._underlay.residual_metres()
-        return self.tr("{0} pairs, {1} fit, residual {2:.1f} m").format(count, kind, residual)
+        text = self.tr("{0} pairs, {1} fit, residual {2:.1f} m").format(
+            count, kind, underlay.residual_metres()
+        )
+        if underlay.is_retouched():
+            text += "\n" + self.tr(
+                "Retouched by hand: changing the pairs will discard the retouch."
+            )
+        return text
 
     ##
     #  \brief Apply the scale and rotation fields to the image.
@@ -166,23 +233,8 @@ class ImagePanel(QtWidgets.QDockWidget):
             self._underlay.remove_pair(row)
 
     ##
-    #  \brief Turn the mouse "Adjust" mode on or off.
-    #
-    #       In this mode, dragging moves the image instead of the map, and
-    #       Ctrl / Shift + wheel scale / rotate it around the cursor.
-    #
-    # @param enabled        True to adjust the image with the mouse
-    #
-    def _set_adjust_mode(self, enabled):
-        if enabled:
-            self._map_view.drag_handler = self._underlay.translate
-            self._map_view.wheel_handler = self._on_wheel
-        else:
-            self._map_view.drag_handler = None
-            self._map_view.wheel_handler = None
-
-    ##
-    #  \brief Scale or rotate the image with the wheel in "Adjust" mode.
+    #  \brief Scale or rotate the merged image with the wheel ("advanced"
+    #         mode).
     #
     # @param steps          wheel notches (positive: away from the user)
     # @param modifiers      keyboard modifiers held
@@ -191,6 +243,8 @@ class ImagePanel(QtWidgets.QDockWidget):
     # @return               True when the event was used
     #
     def _on_wheel(self, steps, modifiers, x, y):
+        if not self._underlay.can_retouch():
+            return False
         if modifiers & Qt.KeyboardModifier.ControlModifier:
             self._underlay.scale_rotate_about(WHEEL_SCALE_FACTOR**steps, 0.0, x, y)
             return True

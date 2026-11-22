@@ -61,9 +61,6 @@ class MapView(QtWidgets.QGraphicsView):
         self._dragged = False
         self._wheel_accumulator = 0
         self._map_opacity = 1.0
-        ## Callable (dx, dy) in world units replacing panning while dragging,
-        #  or None to pan the map.
-        self.drag_handler = None
         ## Callable (steps, modifiers, x, y) → bool, given wheel events with
         #  Ctrl or Shift held; returning True consumes the event.
         self.wheel_handler = None
@@ -271,8 +268,8 @@ class MapView(QtWidgets.QGraphicsView):
         super().mousePressEvent(event)
 
     ##
-    #  \brief Drag (pan, gesture or drag_handler), update the hover cursor
-    #         and report the cursor position.
+    #  \brief Drag (pan or gesture), update the hover cursor and report the
+    #         cursor position.
     #
     #       A move shorter than CLICK_TOLERANCE pixels from the press does
     #       not start a drag, so a slightly shaky click stays a click.
@@ -294,9 +291,6 @@ class MapView(QtWidgets.QGraphicsView):
                 self._drag_origin = pos
                 if self._gesture is not None:
                     self._gesture.move(world.x(), world.y())
-                elif self.drag_handler is not None:
-                    scale = geo.zoom_scale(self._zoom)
-                    self.drag_handler(delta.x() / scale, delta.y() / scale)
                 else:
                     self.pan_pixels(-delta.x(), -delta.y())
         else:

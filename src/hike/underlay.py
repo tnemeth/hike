@@ -1,9 +1,10 @@
-# Underlay image: a picture shown below the map tiles and calibrated onto
-# the map (requirements F7 to F13, decision D2).
+# Underlay image: a picture calibrated onto the map by pairs of control
+# points (requirements F7 to F13, decisions D2 and D16).
 #
-# The image lives in the map scene, placed by a transform from image pixels
-# to world coordinates (see hike.calibration). It therefore follows the map
-# when it is panned or zoomed.
+# While pairs are entered, the image is shown in its own view, beside the
+# map (hike.image_view). From two pairs on, a transform from image pixels
+# to world coordinates is fitted (see hike.calibration). The image can
+# then be previewed on the map, or merged with it.
 
 from pathlib import Path
 
@@ -14,20 +15,15 @@ from hike.qt import QtCore, QtGui, QtWidgets, Signal
 
 Qt = QtCore.Qt
 
-# Stacking order: image below every tile layer, markers above them.
-Z_IMAGE = -100.0
+# Stacking order on the map: image below every tile layer, or above them
+# but below the track (hike.track_layer), markers above everything.
+Z_IMAGE_BELOW = -100.0
+Z_IMAGE_ABOVE = 4.0
 Z_MARKERS = 10.0
-# Initial size of a loaded image, as a fraction of the visible area.
-INITIAL_FILL = 0.8
 # Marker half size, screen pixels.
 MARKER_SIZE = 7
 IMAGE_MARKER_COLOR = "#d62728"
 MAP_MARKER_COLOR = "#1f77b4"
-
-# Steps of the two-click pair entry.
-PICK_NONE = 0
-PICK_IMAGE = 1
-PICK_MAP = 2
 
 
 ##
@@ -57,6 +53,18 @@ def make_marker(color, label):
 
 
 ##
+#  \brief Return the corners of an image, in pixels.
+#
+# @param width          image width, pixels
+# @param height         image height, pixels
+# @return               list of four (u, v) tuples: top-left, top-right,
+#                       bottom-right, bottom-left
+#
+def _corner_pixels(width, height):
+    return [(0.0, 0.0), (float(width), 0.0), (float(width), float(height)), (0.0, float(height))]
+
+
+##
 #  \brief Convert a 2×3 transform to a QTransform.
 #
 # @param matrix         2×3 transform (image → world)
@@ -71,13 +79,19 @@ def to_qtransform(matrix):
 ##
 #  \brief Underlay image with its calibration.
 #
-#       Pairs of control points are entered in two clicks: first on the
-#       image, then on the map. From two pairs on, the transform is fitted
-#       again after every change of the pairs.
+#       Modes:
+#       - edit (default): pairs are entered, a click on the image then a
+#         click on the map; the image shows on the map only with preview;
+#       - merged: the image shows on the map and the pairs are frozen.
+#
+#       A manual retouch (move, scale, rotation) is only allowed when
+#       merged, in "advanced" mode.
 #
 class UnderlayImage(QtCore.QObject):
-    ## Emitted after any change: image, transform, visibility, lock, pairs.
+    ## Emitted after any change: image, transform, pairs or mode.
     changed = Signal()
+    ## Emitted when an image is loaded or removed.
+    image_changed = Signal()
     ## Emitted with a short message describing the next expected click.
     message = Signal(str)
 
@@ -93,11 +107,16 @@ class UnderlayImage(QtCore.QObject):
         self._item = None
         self._path = None
         self._matrix = None
-        self._locked = False
+        self._manual = False
         self._pairs = []
-        self._pick_step = PICK_NONE
+        self._armed = False
         self._pending = None
         self._markers = []
+        self._visible = True
+        self._preview = False
+        self._merged = False
+        self._above = True
+        self._advanced = False
 
     # ----------------------------------------------------------------- state
 
@@ -118,6 +137,14 @@ class UnderlayImage(QtCore.QObject):
         return self._path
 
     ##
+    #  \brief Return the loaded image.
+    #
+    # @return               QPixmap, or None without image
+    #
+    def pixmap(self):
+        return None if self._item is None else self._item.pixmap()
+
+    ##
     #  \brief Return the image size.
     #
     # @return               (width, height) in pixels; (0, 0) without image
@@ -131,34 +158,94 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the current transform (image → world).
     #
-    # @return               copy of the 2×3 transform, or None without image
+    # @return               copy of the 2×3 transform; None without image or
+    #                       with fewer than two pairs
     #
     def transform(self):
         return None if self._matrix is None else self._matrix.copy()
 
     ##
-    #  \brief Tell whether the image is locked onto the map.
+    #  \brief Tell whether the transform comes from the pairs alone.
     #
-    # @return               True when locked
+    # @return               True when a manual retouch changed the fit
     #
-    def is_locked(self):
-        return self._locked
+    def is_retouched(self):
+        return self._manual
 
     ##
-    #  \brief Tell whether the image is shown.
+    #  \brief Tell whether the image may be shown on the map.
     #
-    # @return               True when an image is loaded and visible
+    # @return               True unless hidden by the user (View menu)
     #
     def is_visible(self):
+        return self._visible
+
+    ##
+    #  \brief Tell whether the image is currently drawn on the map.
+    #
+    # @return               True when previewed or merged, visible and
+    #                       calibrated
+    #
+    def is_on_map(self):
         return self._item is not None and self._item.isVisible()
 
     ##
-    #  \brief Tell whether the image can be modified.
+    #  \brief Tell whether the preview is on.
     #
-    # @return               True when an image is loaded and not locked
+    # @return               True when the preview is on
     #
-    def is_editable(self):
-        return self._item is not None and not self._locked
+    def is_preview(self):
+        return self._preview
+
+    ##
+    #  \brief Tell whether the image is merged with the map.
+    #
+    # @return               True when merged
+    #
+    def is_merged(self):
+        return self._merged
+
+    ##
+    #  \brief Tell whether the image is drawn above the map tiles.
+    #
+    # @return               True above the tiles, False below them
+    #
+    def is_above(self):
+        return self._above
+
+    ##
+    #  \brief Tell whether the "advanced" mode is on.
+    #
+    # @return               True when manual retouches are wanted
+    #
+    def is_advanced(self):
+        return self._advanced
+
+    ##
+    #  \brief Tell whether the pairs can be changed.
+    #
+    # @return               True with an image, outside the merged mode
+    #
+    def can_edit_pairs(self):
+        return self._item is not None and not self._merged
+
+    ##
+    #  \brief Tell whether the image can be previewed or merged.
+    #
+    # @return               True when a transform is fitted (two pairs or
+    #                       more)
+    #
+    def is_calibrated(self):
+        return self._matrix is not None
+
+    ##
+    #  \brief Tell whether a manual retouch is allowed.
+    #
+    # @return               True when merged, calibrated and in "advanced"
+    #                       mode
+    #
+    def can_retouch(self):
+        return self._merged and self._advanced and self._matrix is not None
 
     ##
     #  \brief Return the control point pairs.
@@ -170,45 +257,55 @@ class UnderlayImage(QtCore.QObject):
         return list(self._pairs)
 
     ##
-    #  \brief Return the current step of the pair entry.
+    #  \brief Return the image point waiting for its map point.
     #
-    # @return               PICK_NONE, PICK_IMAGE or PICK_MAP
+    # @return               (u, v) image pixel, or None
     #
-    def pick_step(self):
-        return self._pick_step
+    def pending(self):
+        return self._pending
+
+    ##
+    #  \brief Tell whether a pair entry is in progress.
+    #
+    # @return               True from begin_pair() until the map click or
+    #                       a cancel
+    #
+    def is_picking(self):
+        return self._armed
+
+    ##
+    #  \brief Tell whether the pair entry waits for its map click.
+    #
+    # @return               True once the image point is chosen
+    #
+    def waits_for_map(self):
+        return self._pending is not None
 
     # ----------------------------------------------------------- image life
 
     ##
-    #  \brief Load an image and place it over the visible area.
+    #  \brief Load an image, in edit mode and without pairs.
     #
-    #       Any previous image and its pairs are dropped. The image is
-    #       centred on the visible area and fills INITIAL_FILL of it,
-    #       without rotation.
+    #       Any previous image and its pairs are dropped.
     #
     # @param path           image file (PNG, JPEG…)
-    # @param view_rect      visible world rectangle (left, top, right, bottom)
     # @return               True on success, False when the file is unreadable
     #
-    def load(self, path, view_rect):
+    def load(self, path):
         pixmap = QtGui.QPixmap(str(path))
         if pixmap.isNull():
             return False
         self._discard()
         item = QtWidgets.QGraphicsPixmapItem(pixmap)
         item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-        item.setZValue(Z_IMAGE)
+        item.setVisible(False)
         self._scene.addItem(item)
         self._item = item
         self._path = Path(path)
-        self._locked = False
-
-        left, top, right, bottom = view_rect
-        width, height = pixmap.width(), pixmap.height()
-        scale = INITIAL_FILL * min((right - left) / width, (bottom - top) / height)
-        center_x, center_y = (left + right) / 2.0, (top + bottom) / 2.0
-        translation = (center_x - scale * width / 2.0, center_y - scale * height / 2.0)
-        self.set_transform(calibration.make_transform([[scale, 0], [0, scale]], translation))
+        self._update_item()
+        self.message.emit(self._next_click_hint())
+        self.image_changed.emit()
+        self.changed.emit()
         return True
 
     ##
@@ -216,45 +313,111 @@ class UnderlayImage(QtCore.QObject):
     #
     def remove(self):
         self._discard()
+        self.message.emit("")
+        self.image_changed.emit()
         self.changed.emit()
 
     ##
-    #  \brief Show or hide the image.
+    #  \brief Show or hide the image on the map.
     #
-    # @param visible        True to show the image
+    # @param visible        True to show the image when previewed or merged
     #
     def set_visible(self, visible):
-        if self._item is not None:
-            self._item.setVisible(bool(visible))
-            self.changed.emit()
+        self._visible = bool(visible)
+        self._update_item()
+        self.changed.emit()
+
+    # ----------------------------------------------------------------- modes
 
     ##
-    #  \brief Lock or unlock the image onto the map.
+    #  \brief Turn the preview on or off.
     #
-    #       Locking cancels a pair entry in progress.
+    #       The preview shows the calibrated image on the map while the
+    #       pairs stay editable. It needs two pairs.
     #
-    # @param locked         True to forbid any change of the calibration
+    # @param enabled        True to preview
     #
-    def set_locked(self, locked):
-        if self._item is None:
+    def set_preview(self, enabled):
+        enabled = bool(enabled) and self.is_calibrated()
+        if enabled == self._preview:
             return
-        self._locked = bool(locked)
-        if self._locked:
-            self.cancel_pair()
+        self._preview = enabled
+        self._update_item()
+        self._refresh_markers()
         self.changed.emit()
+
+    ##
+    #  \brief Merge the image with the map, or go back to edit mode.
+    #
+    #       Merging needs two pairs, cancels a pair entry and freezes the
+    #       pairs.
+    #
+    # @param merged         True to merge
+    #
+    def set_merged(self, merged):
+        merged = bool(merged) and self.is_calibrated()
+        if merged == self._merged:
+            return
+        self._merged = merged
+        self._armed = False
+        self._pending = None
+        self._update_item()
+        self._refresh_markers()
+        self.message.emit("" if merged else self._next_click_hint())
+        self.changed.emit()
+
+    ##
+    #  \brief Draw the image above or below the map tiles.
+    #
+    # @param above          True to draw it above the tiles
+    #
+    def set_above(self, above):
+        self._above = bool(above)
+        self._update_item()
+        self.changed.emit()
+
+    ##
+    #  \brief Turn the "advanced" mode (manual retouches) on or off.
+    #
+    # @param enabled        True to allow manual retouches when merged
+    #
+    def set_advanced(self, enabled):
+        self._advanced = bool(enabled)
+        self.changed.emit()
+
+    ##
+    #  \brief Set the opacity of the image on the map.
+    #
+    # @param opacity        opacity, [0.0, 1.0]
+    #
+    def set_opacity(self, opacity):
+        if self._item is not None:
+            self._item.setOpacity(min(1.0, max(0.0, float(opacity))))
+
+    ##
+    #  \brief Return the opacity of the image on the map.
+    #
+    # @return               opacity, [0.0, 1.0]; 1.0 without image
+    #
+    def opacity(self):
+        return 1.0 if self._item is None else self._item.opacity()
 
     # ------------------------------------------------------------ transform
 
     ##
     #  \brief Replace the transform.
     #
-    # @param matrix         2×3 transform (image → world), invertible
+    # @param matrix         2×3 transform (image → world), invertible; None
+    #                       removes it
     #
     def set_transform(self, matrix):
         if self._item is None:
             return
-        self._matrix = np.array(matrix, dtype=float)
-        self._item.setTransform(to_qtransform(self._matrix))
+        self._matrix = None if matrix is None else np.array(matrix, dtype=float)
+        if self._matrix is None:
+            self._preview = False
+            self._merged = False
+        self._update_item()
         self._refresh_markers()
         self.changed.emit()
 
@@ -290,20 +453,57 @@ class UnderlayImage(QtCore.QObject):
         return self.image_to_world(width / 2.0, height / 2.0)
 
     ##
-    #  \brief Move the image.
+    #  \brief Return the world position of the image corners.
+    #
+    # @return               list of four (x, y) tuples: top-left, top-right,
+    #                       bottom-right, bottom-left (image orientation);
+    #                       empty when not calibrated
+    #
+    def corners_world(self):
+        if self._matrix is None:
+            return []
+        width, height = self.image_size()
+        return [self.image_to_world(u, v) for u, v in _corner_pixels(width, height)]
+
+    ##
+    #  \brief Tell whether a world point lies on the calibrated image.
+    #
+    # @param x              world abscissa
+    # @param y              world ordinate
+    # @return               True when the point is inside the image
+    #
+    def contains_world(self, x, y):
+        if self._matrix is None:
+            return False
+        return self.contains_image(*self.world_to_image(x, y))
+
+    ##
+    #  \brief Tell whether an image point lies on the image.
+    #
+    # @param u              image abscissa, pixels
+    # @param v              image ordinate, pixels
+    # @return               True when the point is inside the image
+    #
+    def contains_image(self, u, v):
+        width, height = self.image_size()
+        return self._item is not None and 0 <= u <= width and 0 <= v <= height
+
+    ##
+    #  \brief Move the image (manual retouch).
     #
     # @param dx             horizontal move, world units
     # @param dy             vertical move, world units
     #
     def translate(self, dx, dy):
-        if not self.is_editable():
+        if not self.can_retouch():
             return
         matrix = self._matrix.copy()
         matrix[:, 2] += (dx, dy)
-        self.set_transform(matrix)
+        self._retouch(matrix)
 
     ##
-    #  \brief Scale and rotate the image around a world point.
+    #  \brief Scale and rotate the image around a world point (manual
+    #         retouch).
     #
     # @param factor         scale factor (> 0)
     # @param angle          rotation in degrees, clockwise on screen
@@ -311,18 +511,18 @@ class UnderlayImage(QtCore.QObject):
     # @param y              world ordinate of the fixed point
     #
     def scale_rotate_about(self, factor, angle, x, y):
-        if not self.is_editable() or factor <= 0:
+        if not self.can_retouch() or factor <= 0:
             return
         linear = calibration.recompose(factor, angle, np.eye(2))
         pivot = np.array([x, y])
         around = calibration.make_transform(linear, pivot - linear @ pivot)
-        self.set_transform(calibration.compose(around, self._matrix))
+        self._retouch(calibration.compose(around, self._matrix))
 
     ##
     #  \brief Return the scale and rotation of the image.
     #
     # @return               (metres per pixel at the image centre, rotation
-    #                       in degrees); None without image
+    #                       in degrees); None when not calibrated
     #
     def scale_rotation(self):
         if self._matrix is None:
@@ -332,7 +532,8 @@ class UnderlayImage(QtCore.QObject):
         return calibration.metres_per_pixel(self._matrix, center_y), angle
 
     ##
-    #  \brief Set the scale and rotation, keeping the image centre in place.
+    #  \brief Set the scale and rotation, keeping the image centre in place
+    #         (manual retouch).
     #
     #       The shape (shear, aspect ratio) of an affine calibration is kept.
     #
@@ -340,7 +541,7 @@ class UnderlayImage(QtCore.QObject):
     # @param angle              rotation in degrees, clockwise on screen
     #
     def set_scale_rotation(self, metres_per_pixel, angle):
-        if not self.is_editable() or metres_per_pixel <= 0:
+        if not self.can_retouch() or metres_per_pixel <= 0:
             return
         current_mpp, _ = self.scale_rotation()
         scale, _, shape = calibration.decompose(self._matrix)
@@ -349,7 +550,7 @@ class UnderlayImage(QtCore.QObject):
         linear = calibration.recompose(new_scale, angle, shape)
         width, height = self.image_size()
         image_center = np.array([width / 2.0, height / 2.0])
-        self.set_transform(calibration.make_transform(linear, center - linear @ image_center))
+        self._retouch(calibration.make_transform(linear, center - linear @ image_center))
 
     # ---------------------------------------------------------------- pairs
 
@@ -359,55 +560,83 @@ class UnderlayImage(QtCore.QObject):
     # @return               True when the entry started
     #
     def begin_pair(self):
-        if not self.is_editable():
+        if not self.can_edit_pairs():
             return False
+        self._armed = True
         self._pending = None
-        self._pick_step = PICK_IMAGE
         self._refresh_markers()
-        self.message.emit(self.tr("Click the point on the image."))
+        self.message.emit(self.tr("Click a point on the image (Esc: cancel)."))
         self.changed.emit()
+        return True
+
+    ##
+    #  \brief Start a pair at an image point (Ctrl + click shortcut).
+    #
+    #       Same as begin_pair() followed by a click on the image. During
+    #       an entry, it replaces the image point.
+    #
+    # @param u              image abscissa, pixels
+    # @param v              image ordinate, pixels
+    # @return               True when the point was taken
+    #
+    def start_pair_at(self, u, v):
+        if not self._armed and not self.begin_pair():
+            return False
+        return self.handle_image_click(u, v)
+
+    ##
+    #  \brief Handle a click on the image view during a pair entry.
+    #
+    #       A new click before the map click replaces the image point.
+    #
+    # @param u              image abscissa of the click, pixels
+    # @param v              image ordinate of the click, pixels
+    # @return               True when the click was used
+    #
+    def handle_image_click(self, u, v):
+        if not self._armed:
+            return False
+        if not self.contains_image(u, v):
+            self.message.emit(self.tr("Outside the image: click on the image."))
+            return False
+        self._pending = (float(u), float(v))
+        self._refresh_markers()
+        self.message.emit(self.tr("Click the same place on the map (Esc: cancel)."))
+        self.changed.emit()
+        return True
+
+    ##
+    #  \brief Handle a click on the map: end a pair entry in progress.
+    #
+    # @param x              world abscissa of the click
+    # @param y              world ordinate of the click
+    # @return               True when the click was used (a map click before
+    #                       the image click is used, and only reported)
+    #
+    def handle_click(self, x, y):
+        if not self._armed:
+            return False
+        if self._pending is None:
+            self.message.emit(self.tr("Click the point on the image first (Esc: cancel)."))
+            return True
+        self._pairs.append((self._pending, (x, y)))
+        self._armed = False
+        self._pending = None
+        self.message.emit(self._next_click_hint())
+        self._pairs_changed()
         return True
 
     ##
     #  \brief Cancel a pair entry in progress.
     #
     def cancel_pair(self):
-        if self._pick_step == PICK_NONE:
+        if not self._armed:
             return
-        self._pick_step = PICK_NONE
+        self._armed = False
         self._pending = None
         self._refresh_markers()
-        self.message.emit("")
+        self.message.emit(self._next_click_hint())
         self.changed.emit()
-
-    ##
-    #  \brief Handle a click on the map during a pair entry.
-    #
-    # @param x              world abscissa of the click
-    # @param y              world ordinate of the click
-    # @return               True when the click was used
-    #
-    def handle_click(self, x, y):
-        if self._pick_step == PICK_IMAGE:
-            u, v = self.world_to_image(x, y)
-            width, height = self.image_size()
-            if not (0 <= u <= width and 0 <= v <= height):
-                self.message.emit(self.tr("Outside the image: click on the image."))
-                return True
-            self._pending = (u, v)
-            self._pick_step = PICK_MAP
-            self._refresh_markers()
-            self.message.emit(self.tr("Click the same place on the map."))
-            self.changed.emit()
-            return True
-        if self._pick_step == PICK_MAP:
-            self._pairs.append((self._pending, (x, y)))
-            self._pick_step = PICK_NONE
-            self._pending = None
-            self.message.emit("")
-            self._pairs_changed()
-            return True
-        return False
 
     ##
     #  \brief Remove one pair.
@@ -415,7 +644,7 @@ class UnderlayImage(QtCore.QObject):
     # @param index          pair index, [0, len(pairs) - 1]
     #
     def remove_pair(self, index):
-        if not self.is_editable() or not 0 <= index < len(self._pairs):
+        if not self.can_edit_pairs() or not 0 <= index < len(self._pairs):
             return
         del self._pairs[index]
         self._pairs_changed()
@@ -424,7 +653,7 @@ class UnderlayImage(QtCore.QObject):
     #  \brief Remove every pair.
     #
     def clear_pairs(self):
-        if not self.is_editable():
+        if not self.can_edit_pairs():
             return
         self._pairs.clear()
         self._pairs_changed()
@@ -432,11 +661,10 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the fit error of the pairs.
     #
-    # @return               RMS residual in metres; None with fewer than two
-    #                       pairs
+    # @return               RMS residual in metres; None when not calibrated
     #
     def residual_metres(self):
-        if len(self._pairs) < 2:
+        if len(self._pairs) < 2 or self._matrix is None:
             return None
         image_points = [pair[0] for pair in self._pairs]
         world_points = [pair[1] for pair in self._pairs]
@@ -447,44 +675,79 @@ class UnderlayImage(QtCore.QObject):
     # -------------------------------------------------------------- helpers
 
     ##
+    #  \brief Return the hint for the next click in edit mode.
+    #
+    # @return               hint text; empty without image or when merged
+    #
+    def _next_click_hint(self):
+        if not self.can_edit_pairs():
+            return ""
+        return self.tr(
+            "Press “Add pair” and click a point on the image (or just Ctrl + click it), "
+            "then click the same place on the map."
+        )
+
+    ##
+    #  \brief Apply a manually retouched transform.
+    #
+    # @param matrix         new 2×3 transform
+    #
+    def _retouch(self, matrix):
+        self._manual = True
+        self.set_transform(matrix)
+
+    ##
     #  \brief Fit the transform again after a change of the pairs.
     #
-    #       Degenerate pairs (coincident or aligned points) leave the
-    #       transform unchanged and are reported.
+    #       Fewer than two pairs remove the transform. Degenerate pairs
+    #       (coincident or aligned points) remove it too, and are reported.
     #
     def _pairs_changed(self):
+        self._manual = False
+        matrix = None
         if len(self._pairs) >= 2:
             image_points = [pair[0] for pair in self._pairs]
             world_points = [pair[1] for pair in self._pairs]
             try:
-                self.set_transform(calibration.fit_transform(image_points, world_points))
-                return
+                matrix = calibration.fit_transform(image_points, world_points)
             except (ValueError, np.linalg.LinAlgError) as error:
                 self.message.emit(self.tr("Calibration impossible: {0}").format(error))
-        self._refresh_markers()
-        self.changed.emit()
+        self.set_transform(matrix)
 
     ##
-    #  \brief Recreate the markers of the pairs and of the pending point.
+    #  \brief Place the image on the map, or hide it there.
     #
-    #       Image markers follow the image: their world position is computed
-    #       from the current transform.
+    def _update_item(self):
+        if self._item is None:
+            return
+        shown = self._visible and (self._preview or self._merged) and self._matrix is not None
+        if self._matrix is not None:
+            self._item.setTransform(to_qtransform(self._matrix))
+        self._item.setZValue(Z_IMAGE_ABOVE if self._above else Z_IMAGE_BELOW)
+        self._item.setVisible(shown)
+
+    ##
+    #  \brief Recreate the markers shown on the map.
+    #
+    #       In edit mode, the map points of the pairs are shown; their image
+    #       points too while the image is on the map. Nothing is shown when
+    #       merged, to keep the map clear for the track.
     #
     def _refresh_markers(self):
         for marker in self._markers:
             self._scene.removeItem(marker)
         self._markers = []
-        if self._matrix is None:
+        if self._item is None or self._merged:
             return
+        on_map = self.is_on_map()
         for number, (image_point, world_point) in enumerate(self._pairs, start=1):
-            self._add_marker(IMAGE_MARKER_COLOR, f"{number}'", self.image_to_world(*image_point))
+            if on_map:
+                image_world = self.image_to_world(*image_point)
+                self._add_marker(IMAGE_MARKER_COLOR, f"{number}'", image_world)
             self._add_marker(MAP_MARKER_COLOR, str(number), world_point)
-        if self._pending is not None:
-            label = f"{len(self._pairs) + 1}'"
-            self._add_marker(IMAGE_MARKER_COLOR, label, self.image_to_world(*self._pending))
 
     ##
-    #  \brief Add one marker to the scene.
+    #  \brief Add one marker to the map scene.
     #
     # @param color          marker colour
     # @param label          marker text
@@ -499,14 +762,18 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Drop the image and everything attached to it.
     #
+    #       The display choices (visibility, above, advanced) are kept.
+    #
     def _discard(self):
-        self._pick_step = PICK_NONE
+        self._armed = False
         self._pending = None
         self._pairs = []
         self._matrix = None
-        self._refresh_markers()
+        self._manual = False
+        self._preview = False
+        self._merged = False
         if self._item is not None:
             self._scene.removeItem(self._item)
         self._item = None
         self._path = None
-        self._locked = False
+        self._refresh_markers()

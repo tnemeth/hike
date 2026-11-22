@@ -5,7 +5,9 @@ import tempfile
 from hike import __version__
 from hike.dialogs import GoToDialog
 from hike.geocoder import PlaceSearch
+from hike.image_editor import ImageEditor
 from hike.image_panel import ImagePanel
+from hike.image_view import ImageView
 from hike.map_view import MapView
 from hike.qt import (
     BINDING_VERSION,
@@ -20,7 +22,7 @@ from hike.qt import (
 from hike.tiles import TileCache, TileLoader
 from hike.track import Track, format_length
 from hike.track_layer import TrackEditor, TrackLayer
-from hike.underlay import PICK_NONE, UnderlayImage
+from hike.underlay import UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
 PLACE_ZOOM = 14
@@ -67,11 +69,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.place_search.failed.connect(self._on_search_failed)
 
         self.map_view = MapView(self.tile_loader, self)
-        self.setCentralWidget(self.map_view)
-
         self.underlay = UnderlayImage(self.map_view.scene(), self)
+        self.image_view = ImageView(self.underlay, self)
+        self.image_view.clicked.connect(self.underlay.handle_image_click)
+        self.image_view.ctrl_clicked.connect(self.underlay.start_pair_at)
+        self.image_view.hide()
+        self.splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal, self)
+        self.splitter.addWidget(self.map_view)
+        self.splitter.addWidget(self.image_view)
+        self.splitter.setChildrenCollapsible(False)
+        self.setCentralWidget(self.splitter)
+        self.underlay.image_changed.connect(self._share_splitter)
+
+        self.image_editor = ImageEditor(self.underlay)
         self.image_panel = ImagePanel(self.underlay, self.map_view, self)
         self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, self.image_panel)
+        self._image_was_on_map = False
 
         self.track = Track()
         self.undo_stack = QUndoStack(self)
@@ -80,6 +93,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.map_view.clicked.connect(self._on_map_clicked)
         self.map_view.right_clicked.connect(self.track_editor.right_click)
         self.map_view.press_handler = self._on_map_pressed
+        self.map_view.hover_handler = self._on_map_hovered
 
         self._create_actions()
         self._create_menus()
@@ -148,7 +162,11 @@ class MainWindow(QtWidgets.QMainWindow):
             )
         )
         self.draw_action.toggled.connect(self._set_draw_mode)
-        self.image_panel.adjust_button.toggled.connect(self._on_adjust_toggled)
+
+        self.cancel_pair_action = QAction(self.tr("Cancel pair"), self)
+        self.cancel_pair_action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Escape))
+        self.cancel_pair_action.triggered.connect(self.underlay.cancel_pair)
+        self.addAction(self.cancel_pair_action)
 
         self.clear_track_action = QAction(self.tr("&Clear track"), self)
         self.clear_track_action.triggered.connect(self.track_editor.clear)
@@ -181,6 +199,8 @@ class MainWindow(QtWidgets.QMainWindow):
         view_menu.addAction(self.go_to_start_action)
         view_menu.addAction(self.set_start_action)
         view_menu.addSeparator()
+        view_menu.addAction(self.image_panel.preview_action)
+        view_menu.addAction(self.image_panel.merge_action)
         view_menu.addAction(self.show_image_action)
         view_menu.addAction(self.remove_image_action)
         view_menu.addAction(self.image_panel.toggleViewAction())
@@ -202,6 +222,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.main_toolbar.addAction(self.undo_action)
         self.main_toolbar.addAction(self.redo_action)
         self.main_toolbar.addSeparator()
+        self.main_toolbar.addAction(self.image_panel.merge_action)
+        self.main_toolbar.addSeparator()
 
         self.search_field = QtWidgets.QLineEdit(self)
         self.search_field.setPlaceholderText(self.tr("Search a place…"))
@@ -211,16 +233,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.main_toolbar.addWidget(self.search_field)
         self.main_toolbar.addSeparator()
 
-        self.main_toolbar.addWidget(QtWidgets.QLabel(self.tr("Map opacity:")))
+        self.opacity_label = QtWidgets.QLabel(self)
+        self.main_toolbar.addWidget(self.opacity_label)
         self.opacity_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal, self)
         self.opacity_slider.setRange(0, 100)
         self.opacity_slider.setValue(100)
         self.opacity_slider.setMaximumWidth(160)
-        self.opacity_slider.setToolTip(self.tr("Lower it to see the image under the map"))
-        self.opacity_slider.valueChanged.connect(
-            lambda value: self.map_view.set_map_opacity(value / 100.0)
+        self.opacity_slider.setToolTip(
+            self.tr("Opacity of the top layer: lower it to see the layer below")
         )
+        self.opacity_slider.valueChanged.connect(self._apply_opacity)
         self.main_toolbar.addWidget(self.opacity_slider)
+        self._apply_opacity()
 
     ##
     #  \brief Create the status bar: track length, cursor coordinates and
@@ -274,34 +298,70 @@ class MainWindow(QtWidgets.QMainWindow):
             self.load_image(path)
 
     ##
-    #  \brief Load an image under the map, over the visible area (F7).
-    #
-    #       When the map is fully opaque, its opacity is lowered so that the
-    #       image shows through (F8).
+    #  \brief Load an image beside the map, ready for the calibration pairs
+    #         (F7, D16).
     #
     # @param path           image file
     # @return               True on success
     #
     def load_image(self, path):
-        if not self.underlay.load(path, self.map_view.visible_world_rect()):
+        if not self.underlay.load(path):
             QtWidgets.QMessageBox.warning(
                 self, self.tr("Open image"), self.tr("Cannot read the image “{0}”.").format(path)
             )
             return False
-        if self.opacity_slider.value() == 100:
-            self.opacity_slider.setValue(IMAGE_MAP_OPACITY)
         self.show_image_action.setChecked(True)
         self.image_panel.show()
         self.statusBar().showMessage(self.tr("Image loaded: {0}").format(path), 10000)
         return True
 
     ##
-    #  \brief Enable the image actions according to the underlay state.
+    #  \brief Follow the underlay state: image view, actions and opacity.
+    #
+    #       The image view shows while the pairs are edited. The first time
+    #       the image appears on the map, a fully opaque top layer is made
+    #       half transparent so that both layers show (F8).
     #
     def _update_image_actions(self):
-        loaded = self.underlay.has_image()
+        underlay = self.underlay
+        loaded = underlay.has_image()
         self.show_image_action.setEnabled(loaded)
         self.remove_image_action.setEnabled(loaded)
+        self.image_view.setVisible(loaded and not underlay.is_merged())
+        if not loaded:
+            self._image_was_on_map = False
+        elif underlay.is_on_map() and not self._image_was_on_map:
+            self._image_was_on_map = True
+            if self.opacity_slider.value() == 100:
+                self.opacity_slider.setValue(IMAGE_MAP_OPACITY)
+        self._apply_opacity()
+
+    ##
+    #  \brief Share the central area equally between map and image views
+    #         when an image is loaded.
+    #
+    def _share_splitter(self):
+        if self.underlay.has_image():
+            self.image_view.show()
+            half = max(self.splitter.width() // 2, 1)
+            self.splitter.setSizes([half, half])
+
+    ##
+    #  \brief Apply the opacity slider to the top layer.
+    #
+    #       The top layer is the map, or the image when it is drawn above
+    #       the map. The other layer stays opaque.
+    #
+    def _apply_opacity(self):
+        opacity = self.opacity_slider.value() / 100.0
+        if self.underlay.is_above():
+            self.opacity_label.setText(self.tr("Image opacity:"))
+            self.map_view.set_map_opacity(1.0)
+            self.underlay.set_opacity(opacity)
+        else:
+            self.opacity_label.setText(self.tr("Map opacity:"))
+            self.map_view.set_map_opacity(opacity)
+            self.underlay.set_opacity(1.0)
 
     ##
     #  \brief Return the saved start position.
@@ -438,42 +498,44 @@ class MainWindow(QtWidgets.QMainWindow):
             self.track_editor.click(x, y)
 
     ##
-    #  \brief Let the track editor grab a waypoint, unless a calibration
-    #         pair is being entered.
+    #  \brief Route a press: nothing during a calibration pair entry, then
+    #         a waypoint of the track, then the merged image ("advanced"
+    #         mode).
     #
     # @param x              world abscissa of the press
     # @param y              world ordinate of the press
-    # @return               gesture, or None
+    # @return               gesture, or None to pan the map
     #
     def _on_map_pressed(self, x, y):
-        if self.underlay.pick_step() != PICK_NONE:
+        if self.underlay.is_picking():
             return None
-        return self.track_editor.press(x, y)
+        return self.track_editor.press(x, y) or self.image_editor.press(x, y)
+
+    ##
+    #  \brief Return the cursor to show over the map.
+    #
+    # @param x              world abscissa of the cursor
+    # @param y              world ordinate of the cursor
+    # @return               cursor shape or QCursor, or None for the default
+    #
+    def _on_map_hovered(self, x, y):
+        if self.underlay.waits_for_map():
+            return QtCore.Qt.CursorShape.CrossCursor
+        if self.underlay.is_picking():
+            return None
+        return self.image_editor.hover(x, y)
 
     ##
     #  \brief Turn the "Draw track" mode on or off.
-    #
-    #       Drawing and adjusting the image with the mouse exclude each
-    #       other.
     #
     # @param enabled        True to draw the track
     #
     def _set_draw_mode(self, enabled):
         self.track_editor.set_enabled(enabled)
         if enabled:
-            self.image_panel.adjust_button.setChecked(False)
             self.statusBar().showMessage(self.draw_action.toolTip(), 10000)
         else:
             self.statusBar().clearMessage()
-
-    ##
-    #  \brief Leave the "Draw track" mode when the image "Adjust" mode starts.
-    #
-    # @param enabled        True when the "Adjust" mode is turned on
-    #
-    def _on_adjust_toggled(self, enabled):
-        if enabled:
-            self.draw_action.setChecked(False)
 
     ##
     #  \brief Show the track length and update the track actions.
