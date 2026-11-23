@@ -6,6 +6,8 @@
 #   build            build the image from files/Dockerfile
 #   test [ARGS]      run pytest with PyQt6, then PyQt5, without display
 #   lint [ARGS]      run "ruff check" on src/ and tests/
+#   tr               update the translation sources (.ts) from the code,
+#                    then compile them (.qm)
 #   run [ARGS]       start the application on the local display
 #                    (Wayland when WAYLAND_DISPLAY is set, X11 otherwise;
 #                    force with HIKE_DISPLAY=wayland or HIKE_DISPLAY=x11)
@@ -33,7 +35,7 @@ die() {
 #  \brief Print the usage text (the header comment of this script).
 #
 usage() {
-    sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '2,17s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 ##
@@ -96,6 +98,35 @@ cmd_test() {
 #
 cmd_lint() {
     run_container -e RUFF_CACHE_DIR=/tmp/ruff-cache -- ruff check src tests "$@"
+}
+
+##
+#  \brief Update and compile the translations.
+#
+#       pylupdate6 adds the new texts of src/hike to every
+#       src/hike/translations/hike_<language>.ts file and drops the texts no
+#       longer used; lrelease then writes the .qm files next to them. The
+#       first lrelease found is used (Qt 6 first). Without any .ts file, the
+#       French one is created.
+#
+cmd_tr() {
+    run_container -e LANG=C.UTF-8 -- bash -c '
+        set -euo pipefail
+        shopt -s nullglob
+        sources=(src/hike/translations/hike_*.ts)
+        [ ${#sources[@]} -gt 0 ] || sources=(src/hike/translations/hike_fr.ts)
+        for ts in "${sources[@]}"; do
+            pylupdate6 --no-obsolete --ts "$ts" src/hike
+        done
+        for tool in lrelease6 /usr/lib/qt6/bin/lrelease lrelease; do
+            if command -v "$tool" >/dev/null; then
+                "$tool" "${sources[@]}"
+                exit 0
+            fi
+        done
+        echo "docker.sh: lrelease not found (package qt6-l10n-tools)" >&2
+        exit 1
+    '
 }
 
 ##
@@ -231,6 +262,7 @@ case "$command" in
     build) cmd_build "$@" ;;
     test) cmd_test "$@" ;;
     lint) cmd_lint "$@" ;;
+    tr) cmd_tr "$@" ;;
     run) cmd_run "$@" ;;
     shell) cmd_shell "$@" ;;
     -h | --help | help | "") usage ;;

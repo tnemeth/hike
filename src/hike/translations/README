@@ -1,2 +1,15 @@
-Translation sources (hike_<language>.ts) and compiled files (.qm) go here.
-The French translation is produced in lot 7 (task 7.1).
+Interface translations (see D3 and hike/i18n.py).
+
+hike_<language>.ts   translation source, kept in the repository
+hike_<language>.qm   compiled translation, generated (ignored by git)
+
+Update the sources from the code, then compile them:
+
+    tools/docker.sh tr
+
+Add a language: create an empty hike_<language>.ts, for example with
+"pylupdate6 --ts src/hike/translations/hike_de.ts src/hike", then fill it
+with Qt Linguist or a text editor, and run "tools/docker.sh tr".
+
+Error messages of the Qt-free modules are translated in the "Messages"
+context (hike/messages.py).
