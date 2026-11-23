@@ -114,7 +114,7 @@ def test_build_graph(graph):
 
 
 ##
-#  \brief The route avoids forbidden roads and keeps the waypoints at both ends (F20, F21).
+#  \brief The route avoids forbidden roads and keeps the waypoints at both ends.
 #
 # @param graph          graph of the sample
 #
@@ -128,7 +128,7 @@ def test_route(graph):
 
 
 ##
-#  \brief A waypoint between two nodes snaps onto the way, not the nearest node (F21, D17).
+#  \brief A waypoint between two nodes snaps onto the way, not the nearest node.
 #
 # @param graph          graph of the sample
 #
@@ -202,7 +202,7 @@ def gap_sample():
 
 
 ##
-#  \brief A path end close to another way is bridged with a penalty; a farther one is not (D17).
+#  \brief A path end close to another way is bridged with a penalty; a farther one is not.
 #
 def test_bridge_gaps():
     graph = routing.build_graph([gap_sample()])

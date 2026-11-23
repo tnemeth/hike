@@ -1,4 +1,4 @@
-# Interface translation loading (see D3).
+# Interface translation loading.
 #
 # The interface is written in English. Translations are compiled Qt files
 # named hike_<language>.qm, stored in the "translations" package directory.

@@ -1,22 +1,21 @@
-# Track model: waypoints and the segments joining them (requirements F14
-# to F19).
+# Track model: waypoints and the segments joining them.
 #
 # Waypoints are stored as (lat, lon) in degrees. Each segment holds its own
 # geometry, a list of (lat, lon) points from one waypoint to the next.
 #
 # A straight segment is a line between its waypoints. A routed segment
-# follows the map's paths (F20); its route is computed in the background
+# follows the map's paths; its route is computed in the background
 # (hike.router): the segment waits as a straight line ("pending") until
-# apply_route() gives its geometry, or marks it "failed" (F22).
+# apply_route() gives its geometry, or marks it "failed".
 #
-# This module does not use Qt, so it can be tested without a display (N7).
+# This module does not use Qt, so it can be tested without a display.
 
 import math
 from dataclasses import dataclass
 
 from hike import geo
 
-# Segment modes (F23).
+# Segment modes.
 STRAIGHT = "straight"
 ROUTED = "routed"
 
@@ -264,7 +263,7 @@ class Track:
     # ------------------------------------------------------------ operations
 
     ##
-    #  \brief Add a waypoint at the end of the track (F14).
+    #  \brief Add a waypoint at the end of the track.
     #
     #       From the second waypoint on, a segment with the default mode joins
     #       it to the previous one. Listeners are notified.
@@ -279,7 +278,7 @@ class Track:
         self._notify()
 
     ##
-    #  \brief Insert a waypoint, splitting a segment (F15).
+    #  \brief Insert a waypoint, splitting a segment.
     #
     #       Both new segments take the current default mode, so a waypoint
     #       inserted with "Follow paths" off forces the track through it.
@@ -298,7 +297,7 @@ class Track:
         self._notify()
 
     ##
-    #  \brief Move a waypoint; its segments are recomputed (F16).
+    #  \brief Move a waypoint; its segments are recomputed.
     #
     #       The segments before and after the waypoint are rebuilt with the
     #       current default mode. A bad index raises IndexError.
@@ -316,7 +315,7 @@ class Track:
         self._notify()
 
     ##
-    #  \brief Delete a waypoint; its two segments are merged (F17).
+    #  \brief Delete a waypoint; its two segments are merged.
     #
     #       The merged segment takes the current default mode. At either end of
     #       the track, the single adjacent segment is simply dropped.
@@ -351,7 +350,7 @@ class Track:
     # --------------------------------------------------------------- routing
 
     ##
-    #  \brief Change the mode of a segment (F23).
+    #  \brief Change the mode of a segment.
     #
     #       A segment switched to ROUTED waits for its route.
     #

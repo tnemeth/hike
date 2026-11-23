@@ -1,11 +1,11 @@
-# Routing along OSM ways (requirements F20 to F24, decisions D1 and D8).
+# Routing along OSM ways.
 #
 # The map is cut into fixed cells of CELL_SIZE degrees. The ways of a cell
 # are downloaded once from the Overpass API and cached on disk. A route
 # between two waypoints loads the cells around them, builds a local graph
 # of the walkable ways and searches the shortest path (networkx).
 #
-# This module does not use Qt, so it can be tested without a display (N7).
+# This module does not use Qt, so it can be tested without a display.
 
 import json
 import math
@@ -33,7 +33,7 @@ MARGIN_RATIO = 0.3
 # Maximum distance between a waypoint and the way it snaps to, metres.
 SNAP_DISTANCE = 200.0
 # A path end closer than GAP_DISTANCE metres to another way is joined to it
-# by a straight bridge, GAP_PENALTY times longer for the shortest path (D17).
+# by a straight bridge, GAP_PENALTY times longer for the shortest path.
 GAP_DISTANCE = 30.0
 GAP_PENALTY = 3.0
 # Side of the squares of the edge index, degrees (about 200 m × 150 m).
@@ -48,7 +48,7 @@ MIN_INTERVAL = 1.0
 OVERPASS_TIMEOUT = 60
 METRES_PER_DEGREE = 111320.0
 
-# Ways never used: major roads (D1, choice of 23/11/2026) and ways that do
+# Ways never used: major roads (choice of 23/11/2026) and ways that do
 # not exist on the ground.
 EXCLUDED_HIGHWAY = re.compile(r"^(motorway|trunk|primary)(_link)?$")
 NOT_WAYS = {"construction", "proposed", "abandoned", "razed", "raceway", "bus_guideway"}
@@ -165,7 +165,7 @@ def overpass_query(bounds):
 ##
 #  \brief Overpass answers on disk, one JSON file per cell.
 #
-#       Files never expire: the cache lives as long as its directory (D8).
+#       Files never expire: the cache lives as long as its directory.
 #
 class OverpassCache:
     ##
@@ -431,7 +431,7 @@ def edge_index(graph):
 #
 #       Nodes are OSM node ids with a "pos" attribute (lat, lon). Edges
 #       join consecutive nodes of a way, weighted by their distance.
-#       Path ends close to another way are bridged to it (D17).
+#       Path ends close to another way are bridged to it.
 #
 # @param answers        iterable of decoded Overpass answers (dict)
 # @return               networkx.Graph
@@ -464,7 +464,7 @@ def build_graph(answers):
 
 
 ##
-#  \brief Join the path ends close to another way (D17).
+#  \brief Join the path ends close to another way.
 #
 #       In OSM, a path often stops a few metres from another one without
 #       sharing a node. Each path end (node of degree 1) is joined to the
@@ -530,7 +530,7 @@ def _add_edge(graph, u, v, penalty=1.0, **attributes):
 ##
 #  \brief Find the shortest route between two waypoints along the ways.
 #
-#       Each waypoint snaps to the closest point of a way (F21, D17), even
+#       Each waypoint snaps to the closest point of a way, even
 #       between two OSM nodes; the waypoints themselves are kept at both
 #       ends of the route.
 #

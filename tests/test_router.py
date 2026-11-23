@@ -135,7 +135,7 @@ def test_router_skips_unwanted(qtbot, router):
 
 
 ##
-#  \brief The controller routes pending segments and marks unroutable ones failed (F20, F22).
+#  \brief The controller routes pending segments and marks unroutable ones failed.
 #
 #       It reuses the cache at once.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development wrapper around the Debian testing image (see D12).
+# Development wrapper around the Debian testing image.
 #
 # Usage: tools/docker.sh <command> [arguments]
 #
@@ -261,7 +261,7 @@ cmd_run() {
     local uid
     uid="$(id -u)"
 
-    # Share the user's settings (start position, D13) with the container:
+    # Share the user's settings (start position) with the container:
     # inside, HOME is /tmp, so Qt reads /tmp/.config/Hike/Hike.conf. The
     # directory is created first, otherwise Docker would create it as root.
     local host_config="${XDG_CONFIG_HOME:-$HOME/.config}/Hike"

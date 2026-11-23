@@ -1,5 +1,5 @@
 # Underlay image: a picture calibrated onto the map by pairs of control
-# points (requirements F7 to F13, decisions D2 and D16).
+# points.
 #
 # While pairs are entered, the image is shown in its own view, beside the
 # map (hike.image_view). From two pairs on, a transform from image pixels

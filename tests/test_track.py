@@ -291,7 +291,7 @@ def test_failed_route_and_retry():
 
 
 ##
-#  \brief set_mode() switches one segment (F23).
+#  \brief set_mode() switches one segment.
 #
 def test_set_mode():
     track = make_track(A, B, C)

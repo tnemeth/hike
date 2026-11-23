@@ -45,5 +45,5 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 # Docstring rules (D) are not selected: code is documented with Doxygen
-# comment blocks (see D0), which pydocstyle does not understand.
+# comment blocks, which pydocstyle does not understand.
 select = ["E", "F", "W", "I", "B", "UP"]

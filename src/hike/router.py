@@ -1,4 +1,4 @@
-# Background routing of the track segments (requirements F20 to F22, N6).
+# Background routing of the track segments.
 #
 # Router computes routes in a worker thread and caches them in memory.
 # RouteController watches the track: it gives their route to the segments

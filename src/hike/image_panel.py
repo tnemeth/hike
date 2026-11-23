@@ -1,5 +1,5 @@
 # Side panel controlling the underlay image: control point pairs, preview,
-# merge, stacking and manual retouch (requirements F9 to F12, decision D16).
+# merge, stacking and manual retouch.
 
 from hike import geo
 from hike.qt import QAction, QtCore, QtWidgets

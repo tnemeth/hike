@@ -1,6 +1,6 @@
-# Translation of the error messages raised by the Qt-free modules (see D3).
+# Translation of the error messages raised by the Qt-free modules.
 #
-# The routing, calibration and project modules do not use Qt (N7): their
+# The routing, calibration and project modules do not use Qt: their
 # errors carry English messages. The interface translates them here, with a
 # table of the known messages in the "Messages" translation context.
 

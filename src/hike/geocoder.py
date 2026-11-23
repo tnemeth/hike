@@ -1,4 +1,4 @@
-# Place search through the Nominatim geocoding service (requirement F2).
+# Place search through the Nominatim geocoding service.
 #
 # Nominatim usage policy: explicit User-Agent, at most one request per
 # second, no search-as-you-type. Searches run only on explicit request.

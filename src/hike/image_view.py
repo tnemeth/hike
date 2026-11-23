@@ -1,5 +1,5 @@
 # View of the underlay image alone, shown beside the map while the
-# calibration pairs are entered (decision D16).
+# calibration pairs are entered.
 #
 # The scene uses image pixel coordinates. The view pans and zooms on its
 # own, independently of the map.

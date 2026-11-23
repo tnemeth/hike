@@ -1,4 +1,4 @@
-# Map tiles: disk cache and asynchronous download (see D8).
+# Map tiles: disk cache and asynchronous download.
 #
 # Downloads run in a small thread pool (at most two connections, as the OSM
 # tile usage policy asks). Results come back to the GUI thread as signals.
@@ -31,7 +31,7 @@ def fetch_osm_tile(zoom, x, y):
 ##
 #  \brief Tile store on disk, organised as <directory>/<zoom>/<x>/<y>.png.
 #
-#       Tiles never expire: the cache lives as long as its directory (D8).
+#       Tiles never expire: the cache lives as long as its directory.
 #
 class TileCache:
     ##
@@ -186,7 +186,7 @@ class TileLoader(QtCore.QObject):
         return self.cache.get(zoom, x, y)
 
     ##
-    #  \brief Store the next downloads in another cache (project change, D8).
+    #  \brief Store the next downloads in another cache (project change).
     #
     #       Downloads already running finish in the previous cache. Failed
     #       tiles may be requested again.

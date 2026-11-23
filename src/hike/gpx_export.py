@@ -1,6 +1,6 @@
-# GPX 1.1 export of the track (requirement F25), with gpxpy (D6).
+# GPX 1.1 export of the track, with gpxpy.
 #
-# This module does not use Qt, so it can be tested without a display (N7).
+# This module does not use Qt, so it can be tested without a display.
 
 import gpxpy.gpx
 

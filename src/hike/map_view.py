@@ -1,4 +1,4 @@
-# Slippy map view built on QGraphicsView (see D4).
+# Slippy map view built on QGraphicsView.
 #
 # The scene uses world coordinates (see hike.geo): the whole map spans
 # [0, TILE_SIZE] at any zoom level, and the view transform scales it by
@@ -237,7 +237,7 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Set the opacity of the map tiles.
     #
-    #       Lowering it lets the underlay image show through (F8).
+    #       Lowering it lets the underlay image show through.
     #
     # @param opacity        opacity, [0.0, 1.0]
     #

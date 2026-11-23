@@ -1,7 +1,7 @@
-# Track display and editing on the map (requirements F14 to F19).
+# Track display and editing on the map.
 #
 # TrackLayer draws a Track in the map scene. TrackEditor turns mouse
-# gestures into track operations, each one pushed to an undo stack (F18).
+# gestures into track operations, each one pushed to an undo stack.
 
 from hike import geo
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand
@@ -173,7 +173,7 @@ class TrackLayer(QtCore.QObject):
 #
 # @param status         segment status (hike.track OK, PENDING or FAILED)
 # @return               QPen: solid orange, dotted grey while pending,
-#                       dashed red after a routing failure (F22)
+#                       dashed red after a routing failure
 #
 def _segment_pen(status):
     color = {PENDING: PENDING_COLOR, FAILED: FAILED_COLOR}.get(status, LINE_COLOR)
@@ -368,7 +368,7 @@ class TrackEditor(QtCore.QObject):
         self._enabled = bool(enabled)
 
     ##
-    #  \brief Handle a left-button press: grab a waypoint or a segment (F15).
+    #  \brief Handle a left-button press: grab a waypoint or a segment.
     #
     #       A waypoint within the pick tolerance wins and is dragged. Otherwise,
     #       a nearby segment gets a new waypoint at the pressed point. The
@@ -437,7 +437,7 @@ class TrackEditor(QtCore.QObject):
         return True
 
     ##
-    #  \brief Handle a right click: delete a waypoint or change a segment mode (F23).
+    #  \brief Handle a right click: delete a waypoint or change a segment mode.
     #
     #       A waypoint under the cursor is deleted. Otherwise, a menu offers
     #       the mode of the segment under it. An undo command is pushed only

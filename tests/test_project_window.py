@@ -165,7 +165,7 @@ def test_reopen_project(make_window, image_file, tmp_path):
 
 
 ##
-#  \brief With a project open, the start position belongs to the project (D15).
+#  \brief With a project open, the start position belongs to the project.
 #
 #       It is saved with the project. The settings keep their own start
 #       position.

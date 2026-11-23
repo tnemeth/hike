@@ -1,4 +1,4 @@
-Interface translations (see D3 and hike/i18n.py).
+Interface translations (see hike/i18n.py).
 
 hike_<language>.ts   translation source, kept in the repository
 hike_<language>.qm   compiled translation, generated (ignored by git)

@@ -5,7 +5,7 @@ from hike.qt import QtWidgets
 
 
 ##
-#  \brief Dialog asking for coordinates and a zoom level (requirement F3).
+#  \brief Dialog asking for coordinates and a zoom level.
 #
 #       Spin boxes limit the latitude to the Web Mercator range, the longitude
 #       to [-180, 180] and the zoom to the levels the map supports.
@@ -69,7 +69,7 @@ class GoToDialog(QtWidgets.QDialog):
 
 
 ##
-#  \brief File dialog choosing where to export the GPX file (requirement F25).
+#  \brief File dialog choosing where to export the GPX file.
 #
 #       It adds an "Include waypoints" option. The Qt dialog is used instead
 #       of the native one, so that the option can be added below the file list.

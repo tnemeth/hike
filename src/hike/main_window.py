@@ -34,7 +34,7 @@ PLACE_ZOOM = 14
 # Map opacity applied when an image is loaded over an opaque map, percent.
 IMAGE_MAP_OPACITY = 50
 
-# Settings keys of the start position (D13).
+# Settings keys of the start position.
 START_LAT_KEY = "start/lat"
 START_LON_KEY = "start/lon"
 START_ZOOM_KEY = "start/zoom"
@@ -56,8 +56,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Build the window.
     #
     #       Without a project, tiles go to a temporary cache deleted when the
-    #       window closes (D8). The map opens on the saved start position,
-    #       if any (D13).
+    #       window closes. The map opens on the saved start position,
+    #       if any.
     #
     # @param tile_loader    TileLoader to use; None creates one downloading
     #                       OSM tiles into a temporary cache. The cache of
@@ -409,7 +409,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Load an image beside the map, ready for the calibration pairs.
     #
     #       On success the image is made visible, the image panel shows and the
-    #       status bar names the file (F7, D16). An unreadable file shows an
+    #       status bar names the file. An unreadable file shows an
     #       error dialog.
     #
     # @param path          image file
@@ -431,7 +431,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     #       The image view shows while the pairs are edited. The first time
     #       the image appears on the map, a fully opaque top layer is made
-    #       half transparent so that both layers show (F8).
+    #       half transparent so that both layers show.
     #
     def _update_image_actions(self):
         underlay = self.underlay
@@ -479,8 +479,8 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Return the start position of the project or of the settings.
     #
-    #       With a project open, this is the start position of the project
-    #       (D15). Otherwise it is read from the settings (D13); a missing or
+    #       With a project open, this is the start position of the project.
+    #       Otherwise it is read from the settings; a missing or
     #       non-numeric value gives None.
     #
     # @return              (lat, lon, zoom), or None when none is saved or
@@ -520,7 +520,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Save the current view (centre and zoom) as start position.
     #
     #       With a project open, the position belongs to the project and is
-    #       written with it (D15). Otherwise it goes to the settings (D13).
+    #       written with it. Otherwise it goes to the settings.
     #
     def save_start_position(self):
         lat, lon = self.map_view.center()
@@ -692,8 +692,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     #       The folder must be new or empty, unless it is the open project.
     #       The tiles and Overpass data cached so far go along: moved from
-    #       the temporary caches (D8), or copied from the previous project.
-    #       A new project starts on the current view (D15).
+    #       the temporary caches, or copied from the previous project.
+    #       A new project starts on the current view.
     #
     # @param folder         project folder
     # @return               True when saved
@@ -754,7 +754,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     #       The image, its calibration and display choices, the track and
     #       the start position are restored, and the map goes to the start
-    #       position (D15).
+    #       position.
     #
     # @param folder         project folder
     # @param confirm        True to ask first what to do with unsaved changes
@@ -786,7 +786,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Close the project and start again from an empty window.
     #
     #       The temporary cache and the start position of the settings
-    #       (D13) are used again.
+    #       are used again.
     #
     # @return               True when closed
     #
@@ -823,7 +823,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.export_gpx(path, waypoints)
 
     ##
-    #  \brief Export the track as a GPX 1.1 file (F25).
+    #  \brief Export the track as a GPX 1.1 file.
     #
     #       The track is named after the project, if any. A write error shows
     #       an error dialog; success is reported in the status bar.
@@ -1192,7 +1192,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     ##
-    #  \brief Report a segment left as a straight line (F22).
+    #  \brief Report a segment left as a straight line.
     #
     #       The reason shows in the status bar for ten seconds.
     #

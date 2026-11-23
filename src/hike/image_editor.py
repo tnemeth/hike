@@ -1,5 +1,4 @@
-# Manual retouch of the merged image with the mouse (requirement F9,
-# decisions D2 and D16).
+# Manual retouch of the merged image with the mouse.
 #
 # In "advanced" mode, once the image is merged with the map, dragging
 # inside the image moves it; dragging elsewhere still pans the map.

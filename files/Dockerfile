@@ -1,4 +1,4 @@
-# Development image for Hike (see D12): run, test, lint and package the
+# Development image for Hike: run, test, lint and package the
 # application with Debian testing packages only.
 #
 # The source tree is not copied into the image: tools/docker.sh mounts the

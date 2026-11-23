@@ -1,12 +1,11 @@
-# Project folder: project.json, a copy of the image and the caches
-# (requirement F26, decisions D7, D8, D15 and D16).
+# Project folder: project.json, a copy of the image and the caches.
 #
 # <folder>/
 #     project.json      start position, image calibration, track
 #     image.<ext>       copy of the image
 #     cache/tiles/      map tiles, kept as long as the project exists
 #
-# This module does not use Qt, so it can be tested without a display (N7).
+# This module does not use Qt, so it can be tested without a display.
 
 import json
 import os

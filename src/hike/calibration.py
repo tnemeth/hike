@@ -1,5 +1,5 @@
 # Underlay image calibration: transforms from image pixels to world
-# coordinates (see D2).
+# coordinates.
 #
 # A transform is a 2×3 numpy array M: world = M[:, :2] @ (u, v) + M[:, 2],
 # where (u, v) are image pixel coordinates and world coordinates follow

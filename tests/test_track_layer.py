@@ -237,7 +237,7 @@ def test_click_without_draw_mode(window):
 
 
 ##
-#  \brief Clicks in "Draw track" mode append waypoints (F14).
+#  \brief Clicks in "Draw track" mode append waypoints.
 #
 # @param drawn          window with three waypoints
 #
@@ -250,7 +250,7 @@ def test_click_appends(drawn):
 
 
 ##
-#  \brief A click near a segment inserts a waypoint into it (F15).
+#  \brief A click near a segment inserts a waypoint into it.
 #
 # @param drawn          window with three waypoints
 #
@@ -268,7 +268,7 @@ def test_click_on_segment_inserts(drawn):
 
 
 ##
-#  \brief Dragging a waypoint moves it, as one undoable step (F16).
+#  \brief Dragging a waypoint moves it, as one undoable step.
 #
 # @param drawn          window with three waypoints
 #
@@ -287,7 +287,7 @@ def test_drag_moves_point(drawn):
 
 
 ##
-#  \brief Dragging the track inserts and moves a waypoint as one undoable step (F15).
+#  \brief Dragging the track inserts and moves a waypoint as one undoable step.
 #
 #       The map does not pan during the drag.
 #
@@ -345,7 +345,7 @@ def test_drag_elsewhere_pans(drawn):
 
 
 ##
-#  \brief A right click on a waypoint deletes it (F17).
+#  \brief A right click on a waypoint deletes it.
 #
 # @param drawn          window with three waypoints
 #
@@ -360,7 +360,7 @@ def test_right_click_deletes(drawn):
 
 
 ##
-#  \brief A right click on a segment offers to change its mode (F23).
+#  \brief A right click on a segment offers to change its mode.
 #
 #       The change can be undone. A dismissed menu changes nothing.
 #
@@ -388,7 +388,7 @@ def test_right_click_segment_mode(drawn, monkeypatch):
 
 
 ##
-#  \brief Undo and redo walk through the operations (F18).
+#  \brief Undo and redo walk through the operations.
 #
 # @param drawn          window with three waypoints
 #
@@ -410,7 +410,7 @@ def test_undo_redo(drawn):
 
 
 ##
-#  \brief The status bar shows the track length (F19).
+#  \brief The status bar shows the track length.
 #
 # @param drawn          window with three waypoints
 #
