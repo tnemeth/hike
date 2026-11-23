@@ -22,6 +22,23 @@ import pytest  # noqa: E402
 
 
 ##
+#  \brief Never ask about unsaved changes during the tests.
+#
+#       pytest-qt closes the windows after each test; a question box would
+#       block the test run. Changes are discarded instead.
+#
+# @param monkeypatch    pytest monkeypatch fixture
+#
+@pytest.fixture(autouse=True)
+def _discard_unsaved_changes(monkeypatch):
+    main_window = sys.modules.get("hike.main_window")
+    if main_window is not None:
+        monkeypatch.setattr(
+            main_window.MainWindow, "ask_save_changes", lambda self: main_window.DISCARD
+        )
+
+
+##
 #  \brief Fake tile server: returns a plain PNG and records the requests.
 #
 #       Tests never reach the network.

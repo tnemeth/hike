@@ -1,0 +1,312 @@
+# Project tests in the main window: save, reopen, close, unsaved changes
+# and GPX export (no network).
+
+import gpxpy
+import numpy as np
+import pytest
+
+pytest.importorskip("pytestqt")
+
+from hike import main_window  # noqa: E402
+from hike import project as project_io  # noqa: E402
+from hike.main_window import MainWindow  # noqa: E402
+from hike.qt import QtCore, QtGui  # noqa: E402
+from hike.tiles import TileCache, TileLoader  # noqa: E402
+
+
+##
+#  \brief Write a 400×300 PNG image.
+#
+# @param qapp           QApplication fixture from pytest-qt
+# @param tmp_path       pytest temporary directory
+# @return               path of the image file
+#
+@pytest.fixture
+def image_file(qapp, tmp_path):
+    image = QtGui.QImage(400, 300, QtGui.QImage.Format.Format_RGB32)
+    image.fill(QtGui.QColor("#ccaa77"))
+    path = tmp_path / "scan.png"
+    assert image.save(str(path))
+    return path
+
+
+##
+#  \brief Provide a factory of main windows sharing temporary settings.
+#
+#       Each window has its own scratch tile cache.
+#
+# @param qtbot          pytest-qt helper
+# @param tile_server    fake tile server
+# @param tmp_path       pytest temporary directory
+# @return               callable (name) → MainWindow
+#
+@pytest.fixture
+def make_window(qtbot, tile_server, tmp_path):
+    settings = QtCore.QSettings(str(tmp_path / "hike.ini"), QtCore.QSettings.Format.IniFormat)
+    loaders = []
+
+    def make(name="scratch"):
+        loader = TileLoader(TileCache(tmp_path / name), fetch=tile_server)
+        loaders.append(loader)
+        win = MainWindow(tile_loader=loader, settings=settings)
+        qtbot.addWidget(win)
+        win.go_to(45.0, 5.0, 12)
+        return win
+
+    yield make
+    for loader in loaders:
+        loader.shutdown()
+
+
+##
+#  \brief Load and calibrate the image, merge it, and draw a track.
+#
+# @param window         main window
+# @param image_file     path of the test image
+#
+def build_work(window, image_file):
+    assert window.load_image(image_file)
+    center = window.map_view.center_world()
+    for image_point, offset in (((0, 0), (-0.01, -0.0075)), ((400, 300), (0.01, 0.0075))):
+        window.underlay.begin_pair()
+        window.underlay.handle_image_click(*image_point)
+        window.underlay.handle_click(center.x() + offset[0], center.y() + offset[1])
+    window.image_panel.merge_action.setChecked(True)
+    window.image_panel.above_box.setChecked(False)
+    window.opacity_slider.setValue(30)
+    window.track.append((45.0, 5.0))
+    window.track.append((45.01, 5.02))
+    window.track.append((45.02, 5.0))
+
+
+##
+#  \brief Without project, work marks the window modified; "Save project
+#         as" creates the folder, copies the image, moves the tiles and
+#         names the window.
+#
+# @param make_window    window factory
+# @param image_file     path of the test image
+# @param tmp_path       pytest temporary directory
+#
+def test_save_project_as(make_window, image_file, tmp_path):
+    window = make_window()
+    (tmp_path / "scratch" / "12" / "1").mkdir(parents=True)
+    (tmp_path / "scratch" / "12" / "1" / "2.png").write_bytes(b"tile")
+    assert not window.isWindowModified()
+    build_work(window, image_file)
+    assert window.is_modified()
+    assert window.isWindowModified()
+
+    folder = tmp_path / "Mont Aiguille"
+    assert window.save_project_to(folder)
+    assert window.project_dir == folder.resolve()
+    assert window.windowTitle() == "Hike — Mont Aiguille[*]"
+    assert not window.isWindowModified()
+    assert window.close_project_action.isEnabled()
+    assert window.underlay.path() == folder.resolve() / "image.png"
+    assert (folder / "image.png").is_file()
+    assert (folder / "cache" / "tiles" / "12" / "1" / "2.png").read_bytes() == b"tile"
+    assert not any((tmp_path / "scratch").iterdir())
+    assert window.tile_loader.cache.directory == project_io.tiles_dir(folder.resolve())
+    assert project_io.read_project(folder).start == pytest.approx((45.0, 5.0, 12))
+
+
+##
+#  \brief "Save project as" refuses a folder that is not empty.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_save_refuses_non_empty_folder(make_window, tmp_path, monkeypatch):
+    window = make_window()
+    errors = []
+    monkeypatch.setattr(window, "show_error", lambda title, text: errors.append(text))
+    folder = tmp_path / "busy"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("x")
+    assert not window.save_project_to(folder)
+    assert window.project_dir is None
+    assert len(errors) == 1
+
+
+##
+#  \brief A saved project reopens in another window in the same state, on
+#         its start position.
+#
+# @param make_window    window factory
+# @param image_file     path of the test image
+# @param tmp_path       pytest temporary directory
+#
+def test_reopen_project(make_window, image_file, tmp_path):
+    first = make_window()
+    build_work(first, image_file)
+    folder = tmp_path / "hike-project"
+    assert first.save_project_to(folder)
+
+    second = make_window("scratch2")
+    second.go_to(10.0, 10.0, 5)
+    assert second.open_project_from(folder)
+    assert second.project_state() == first.project_state()
+    assert second.underlay.is_merged()
+    assert not second.underlay.is_above()
+    assert second.opacity_slider.value() == 30
+    assert np.allclose(second.underlay.transform(), first.underlay.transform())
+    assert second.track.points() == first.track.points()
+    assert second.map_view.zoom() == 12
+    assert second.map_view.center() == pytest.approx((45.0, 5.0))
+    assert not second.isWindowModified()
+    assert second.windowTitle() == "Hike — hike-project[*]"
+
+
+##
+#  \brief With a project open, the start position belongs to the project
+#         (D15) and is saved with it; the settings keep their own.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+#
+def test_project_start_position(make_window, tmp_path):
+    window = make_window()
+    folder = tmp_path / "p"
+    assert window.save_project_to(folder)
+    window.go_to(44.84, 5.55, 14)
+    window.save_start_position()
+    assert window.isWindowModified()
+    assert not window.settings.contains(main_window.START_LAT_KEY)
+    window.go_to(0.0, 0.0, 3)
+    assert window.go_to_start_position()
+    assert window.map_view.center() == pytest.approx((44.84, 5.55))
+    assert window.save_project()
+    assert project_io.read_project(folder).start == pytest.approx((44.84, 5.55, 14))
+
+
+##
+#  \brief Undoing back to the saved state clears the "modified" mark.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+#
+def test_modified_follows_undo(make_window, tmp_path):
+    window = make_window()
+    assert window.save_project_to(tmp_path / "p")
+    window.draw_action.setChecked(True)
+    center = window.map_view.center_world()
+    window.track_editor.click(center.x(), center.y())
+    assert window.isWindowModified()
+    window.undo_action.trigger()
+    assert not window.isWindowModified()
+
+
+##
+#  \brief Closing the project empties the window and goes back to the
+#         scratch cache.
+#
+# @param make_window    window factory
+# @param image_file     path of the test image
+# @param tmp_path       pytest temporary directory
+#
+def test_close_project(make_window, image_file, tmp_path):
+    window = make_window()
+    scratch = window.tile_loader.cache
+    build_work(window, image_file)
+    assert window.save_project_to(tmp_path / "p")
+    assert window.close_project()
+    assert window.project_dir is None
+    assert not window.underlay.has_image()
+    assert len(window.track) == 0
+    assert window.tile_loader.cache is scratch
+    assert window.windowTitle() == "Hike[*]"
+    assert not window.close_project_action.isEnabled()
+
+
+##
+#  \brief Unsaved changes: "Cancel" keeps the work, "Save" saves it first,
+#         "Discard" drops it.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_unsaved_changes(make_window, tmp_path, monkeypatch):
+    window = make_window()
+    folder = tmp_path / "p"
+    assert window.save_project_to(folder)
+    window.track.append((45.0, 5.0))
+
+    monkeypatch.setattr(window, "ask_save_changes", lambda: main_window.CANCEL)
+    assert not window.close_project()
+    assert window.project_dir is not None
+
+    monkeypatch.setattr(window, "ask_save_changes", lambda: main_window.SAVE)
+    assert window.close_project()
+    assert project_io.read_project(folder).waypoints == [(45.0, 5.0)]
+
+    window.track.append((45.0, 5.0))
+    monkeypatch.setattr(window, "ask_save_changes", lambda: main_window.DISCARD)
+    assert window.open_project_from(folder)
+    assert window.track.points() == [(45.0, 5.0)]
+
+
+##
+#  \brief A damaged project is reported and nothing changes.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_open_damaged_project(make_window, tmp_path, monkeypatch):
+    window = make_window()
+    errors = []
+    monkeypatch.setattr(window, "show_error", lambda title, text: errors.append(text))
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    (folder / project_io.PROJECT_FILE).write_text("{", encoding="utf-8")
+    window.track.append((45.0, 5.0))
+    assert not window.open_project_from(folder, confirm=False)
+    assert len(errors) == 1
+    assert window.project_dir is None
+    assert len(window.track) == 1
+
+
+##
+#  \brief The GPX export writes the track, with waypoints on request; the
+#         action needs two waypoints.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_export_gpx(make_window, tmp_path, monkeypatch):
+    window = make_window()
+    assert not window.export_gpx_action.isEnabled()
+    window.track.append((45.0, 5.0))
+    window.track.append((45.01, 5.02))
+    assert window.export_gpx_action.isEnabled()
+
+    path = tmp_path / "track.gpx"
+    monkeypatch.setattr(window, "choose_gpx_file", lambda proposed, waypoints: (path, True))
+    assert window.export_gpx_dialog()
+    gpx = gpxpy.parse(path.read_text(encoding="utf-8"))
+    assert len(gpx.tracks[0].segments[0].points) == 2
+    assert len(gpx.waypoints) == 2
+
+    assert window.export_gpx(path, waypoints=False)
+    assert gpxpy.parse(path.read_text(encoding="utf-8")).waypoints == []
+
+
+##
+#  \brief The GPX file dialog carries the "Include waypoints" option.
+#
+# @param qtbot          pytest-qt helper
+# @param tmp_path       pytest temporary directory
+#
+def test_gpx_file_dialog(qtbot, tmp_path):
+    from hike.dialogs import GpxFileDialog
+
+    dialog = GpxFileDialog(tmp_path / "walk.gpx", waypoints=True)
+    qtbot.addWidget(dialog)
+    assert dialog.include_waypoints()
+    assert dialog.waypoints_box.parent() is not None
+    dialog.waypoints_box.setChecked(False)
+    assert not dialog.include_waypoints()

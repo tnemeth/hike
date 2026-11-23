@@ -51,12 +51,14 @@ def window(qtbot, tile_loader, settings):
 
 
 ##
-#  \brief The window title is the application name.
+#  \brief Without a project, the window title is the application name,
+#         with the placeholder of the "modified" mark.
 #
 # @param window         main window under test
 #
 def test_window_title(window):
-    assert window.windowTitle() == "Hike"
+    assert window.windowTitle() == "Hike[*]"
+    assert not window.isWindowModified()
 
 
 ##

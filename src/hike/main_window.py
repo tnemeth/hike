@@ -1,10 +1,13 @@
 # Main application window.
 
 import tempfile
+from pathlib import Path
 
-from hike import __version__
-from hike.dialogs import GoToDialog
+from hike import __version__, geo
+from hike import project as project_io
+from hike.dialogs import GoToDialog, GpxFileDialog
 from hike.geocoder import PlaceSearch
+from hike.gpx_export import track_to_gpx
 from hike.image_editor import ImageEditor
 from hike.image_panel import ImagePanel
 from hike.image_view import ImageView
@@ -34,6 +37,11 @@ START_LAT_KEY = "start/lat"
 START_LON_KEY = "start/lon"
 START_ZOOM_KEY = "start/zoom"
 
+# Answers of ask_save_changes().
+SAVE = "save"
+DISCARD = "discard"
+CANCEL = "cancel"
+
 
 ##
 #  \brief Main window: menus, toolbar, map view and status bar.
@@ -47,7 +55,9 @@ class MainWindow(QtWidgets.QMainWindow):
     #       if any (D13).
     #
     # @param tile_loader    TileLoader to use; None creates one downloading
-    #                       OSM tiles into a temporary cache
+    #                       OSM tiles into a temporary cache. The cache of
+    #                       the loader is used without a project; its tiles
+    #                       move into the first project saved.
     # @param place_search   PlaceSearch to use; None queries Nominatim
     # @param settings       QSettings holding the start position; None uses
     #                       the application settings
@@ -55,7 +65,7 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def __init__(self, tile_loader=None, place_search=None, settings=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Hike")
+        self.setWindowTitle("Hike[*]")
         self.resize(1024, 768)
         self.settings = settings if settings is not None else QtCore.QSettings()
 
@@ -64,6 +74,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._temp_cache = tempfile.TemporaryDirectory(prefix="hike-tiles-")
             tile_loader = TileLoader(TileCache(self._temp_cache.name), parent=self)
         self.tile_loader = tile_loader
+        self._scratch_cache = tile_loader.cache
+        ## Folder of the open project (Path), or None.
+        self.project_dir = None
+        self._project_start = None
+        self._saved_state = None
+        self._gpx_waypoints = False
         self.place_search = place_search or PlaceSearch(parent=self)
         self.place_search.finished.connect(self._on_places_found)
         self.place_search.failed.connect(self._on_search_failed)
@@ -103,6 +119,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_image_actions()
         self.track.subscribe(self._on_track_changed)
         self._on_track_changed()
+        self.underlay.changed.connect(self._update_modified)
+        self.track.subscribe(self._update_modified)
+        self.opacity_slider.valueChanged.connect(self._update_modified)
+        self._mark_saved()
         self.go_to_start_position()
         self.map_view.setFocus()
 
@@ -135,9 +155,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.set_start_action = QAction(self.tr("Set current view as start position"), self)
         self.set_start_action.triggered.connect(self.save_start_position)
 
-        self.open_image_action = QAction(self.tr("&Open image…"), self)
-        self.open_image_action.setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        self.open_project_action = QAction(self.tr("&Open project…"), self)
+        self.open_project_action.setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        self.open_project_action.triggered.connect(self.open_project)
+
+        self.save_project_action = QAction(self.tr("&Save project"), self)
+        self.save_project_action.setShortcut(QtGui.QKeySequence.StandardKey.Save)
+        self.save_project_action.triggered.connect(self.save_project)
+
+        self.save_project_as_action = QAction(self.tr("Save project &as…"), self)
+        self.save_project_as_action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+S"))
+        self.save_project_as_action.triggered.connect(self.save_project_as)
+
+        self.close_project_action = QAction(self.tr("&Close project"), self)
+        self.close_project_action.triggered.connect(self.close_project)
+        self.close_project_action.setEnabled(False)
+
+        self.open_image_action = QAction(self.tr("Open &image…"), self)
+        self.open_image_action.setShortcut(QtGui.QKeySequence("Ctrl+I"))
         self.open_image_action.triggered.connect(self.open_image)
+
+        self.export_gpx_action = QAction(self.tr("&Export GPX…"), self)
+        self.export_gpx_action.setShortcut(QtGui.QKeySequence("Ctrl+E"))
+        self.export_gpx_action.triggered.connect(self.export_gpx_dialog)
 
         self.show_image_action = QAction(self.tr("Show &image"), self)
         self.show_image_action.setCheckable(True)
@@ -179,7 +219,13 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def _create_menus(self):
         file_menu = self.menuBar().addMenu(self.tr("&File"))
+        file_menu.addAction(self.open_project_action)
+        file_menu.addAction(self.save_project_action)
+        file_menu.addAction(self.save_project_as_action)
+        file_menu.addAction(self.close_project_action)
+        file_menu.addSeparator()
         file_menu.addAction(self.open_image_action)
+        file_menu.addAction(self.export_gpx_action)
         file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
 
@@ -306,8 +352,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def load_image(self, path):
         if not self.underlay.load(path):
-            QtWidgets.QMessageBox.warning(
-                self, self.tr("Open image"), self.tr("Cannot read the image “{0}”.").format(path)
+            self.show_error(
+                self.tr("Open image"), self.tr("Cannot read the image “{0}”.").format(path)
             )
             return False
         self.show_image_action.setChecked(True)
@@ -364,12 +410,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.underlay.set_opacity(1.0)
 
     ##
-    #  \brief Return the saved start position.
+    #  \brief Return the start position: the project one when a project is
+    #         open (D15), else the one saved in the settings (D13).
     #
     # @return               (lat, lon, zoom), or None when none is saved or
     #                       the saved values are unreadable
     #
     def start_position(self):
+        if self.project_dir is not None:
+            return self._project_start
         settings = self.settings
         keys = (START_LAT_KEY, START_LON_KEY, START_ZOOM_KEY)
         if not all(settings.contains(key) for key in keys):
@@ -397,9 +446,22 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Save the current view (centre and zoom) as start position.
     #
+    #       With a project open, the position belongs to the project and is
+    #       written with it (D15). Otherwise it goes to the settings (D13).
+    #
     def save_start_position(self):
         lat, lon = self.map_view.center()
         zoom = self.map_view.zoom()
+        if self.project_dir is not None:
+            self._project_start = (lat, lon, zoom)
+            self._update_modified()
+            self.statusBar().showMessage(
+                self.tr("Project start position set: {0:.5f}°, {1:.5f}°, zoom {2}").format(
+                    lat, lon, zoom
+                ),
+                10000,
+            )
+            return
         self.settings.setValue(START_LAT_KEY, lat)
         self.settings.setValue(START_LON_KEY, lon)
         self.settings.setValue(START_ZOOM_KEY, zoom)
@@ -459,6 +521,376 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.tr("Hike {0}\nQt {1}, {2} {3}\nMap data © OpenStreetMap contributors").format(
             __version__, QT_VERSION, QT_API, BINDING_VERSION
         )
+
+    # -------------------------------------------------------------- project
+
+    ##
+    #  \brief Tell whether the work differs from the last saved state.
+    #
+    # @return               True when there are unsaved changes
+    #
+    def is_modified(self):
+        return self._saved_state is not None and self.project_state() != self._saved_state
+
+    ##
+    #  \brief Collect the state saved in a project.
+    #
+    # @return               project.ProjectData; the image path is the one
+    #                       currently loaded
+    #
+    def project_state(self):
+        underlay = self.underlay
+        image = None
+        if underlay.has_image():
+            matrix = underlay.transform()
+            image = project_io.ImageState(
+                file=str(underlay.path()),
+                pairs=[
+                    ((float(u), float(v)), tuple(map(float, geo.world_to_latlon(x, y))))
+                    for (u, v), (x, y) in underlay.pairs()
+                ],
+                transform=None if matrix is None else matrix.tolist(),
+                retouched=underlay.is_retouched(),
+                merged=underlay.is_merged(),
+                preview=underlay.is_preview(),
+                visible=underlay.is_visible(),
+                above=underlay.is_above(),
+                advanced=underlay.is_advanced(),
+                opacity=self.opacity_slider.value(),
+            )
+        return project_io.ProjectData(
+            start=self._project_start,
+            image=image,
+            waypoints=self.track.points(),
+            segments=[(segment.mode, tuple(segment.geometry)) for segment in self.track.segments()],
+        )
+
+    ##
+    #  \brief Save the project; without a project, ask for a folder first.
+    #
+    # @return               True when saved
+    #
+    def save_project(self):
+        if self.project_dir is None:
+            return self.save_project_as()
+        return self._write_project(self.project_dir)
+
+    ##
+    #  \brief Ask for a new or empty folder and save the work there.
+    #
+    # @return               True when saved
+    #
+    def save_project_as(self):
+        folder = self.choose_project_folder(new=True)
+        if not folder:
+            return False
+        return self.save_project_to(folder)
+
+    ##
+    #  \brief Save the work as a project in a folder, which becomes the open
+    #         project.
+    #
+    #       The folder must be new or empty, unless it is the open project.
+    #       The tiles cached so far go along: moved from the temporary
+    #       cache (D8), or copied from the previous project. A new project
+    #       starts on the current view (D15).
+    #
+    # @param folder         project folder
+    # @return               True when saved
+    #
+    def save_project_to(self, folder):
+        folder = Path(folder).resolve()
+        if folder == self.project_dir:
+            return self.save_project()
+        if not project_io.is_usable_new_folder(folder):
+            self.show_error(
+                self.tr("Save project"),
+                self.tr("Choose a new or empty folder for the project: “{0}” is not empty.").format(
+                    folder
+                ),
+            )
+            return False
+        previous_start = self._project_start
+        if previous_start is None:
+            lat, lon = self.map_view.center()
+            self._project_start = (lat, lon, self.map_view.zoom())
+        if not self._write_project(folder):
+            self._project_start = previous_start
+            return False
+
+        previous_dir = self.project_dir
+        old_cache = self.tile_loader.cache
+        new_cache = TileCache(project_io.tiles_dir(folder))
+        self.tile_loader.set_cache(new_cache)
+        try:
+            if previous_dir is None:
+                project_io.move_cache(old_cache.directory, new_cache.directory)
+            else:
+                project_io.copy_cache(old_cache.directory, new_cache.directory)
+        except OSError as error:
+            self.statusBar().showMessage(
+                self.tr("Map tiles not moved into the project: {0}").format(error), 10000
+            )
+        self.project_dir = folder
+        self._project_changed()
+        return True
+
+    ##
+    #  \brief Ask for a project folder and open it.
+    #
+    # @return               True when a project was opened
+    #
+    def open_project(self):
+        if not self.confirm_discard():
+            return False
+        folder = self.choose_project_folder(new=False)
+        if not folder:
+            return False
+        return self.open_project_from(folder, confirm=False)
+
+    ##
+    #  \brief Open the project of a folder.
+    #
+    #       The image, its calibration and display choices, the track and
+    #       the start position are restored, and the map goes to the start
+    #       position (D15).
+    #
+    # @param folder         project folder
+    # @param confirm        True to ask first what to do with unsaved changes
+    # @return               True when the project was opened
+    #
+    def open_project_from(self, folder, confirm=True):
+        if confirm and not self.confirm_discard():
+            return False
+        folder = Path(folder).resolve()
+        try:
+            data = project_io.read_project(folder)
+        except project_io.ProjectError as error:
+            self.show_error(self.tr("Open project"), str(error))
+            return False
+
+        self.underlay.remove()
+        if data.image is not None:
+            self._restore_image(data.image)
+        self.track.load(data.waypoints, data.segments)
+        self.undo_stack.clear()
+        self.tile_loader.set_cache(TileCache(project_io.tiles_dir(folder)))
+        self.project_dir = folder
+        self._project_start = data.start
+        self._project_changed()
+        self.go_to_start_position()
+        return True
+
+    ##
+    #  \brief Close the project and start again from an empty window.
+    #
+    #       The temporary cache and the start position of the settings
+    #       (D13) are used again.
+    #
+    # @return               True when closed
+    #
+    def close_project(self):
+        if not self.confirm_discard():
+            return False
+        self.underlay.remove()
+        self.track.load([], [])
+        self.undo_stack.clear()
+        self.tile_loader.set_cache(self._scratch_cache)
+        self.project_dir = None
+        self._project_start = None
+        self._project_changed()
+        self.go_to_start_position()
+        return True
+
+    ##
+    #  \brief Ask for a GPX file and export the track there.
+    #
+    # @return               True when exported
+    #
+    def export_gpx_dialog(self):
+        name = self.project_dir.name if self.project_dir is not None else "track"
+        directory = self.project_dir.parent if self.project_dir is not None else Path.home()
+        choice = self.choose_gpx_file(directory / f"{name}.gpx", self._gpx_waypoints)
+        if choice is None:
+            return False
+        path, waypoints = choice
+        self._gpx_waypoints = waypoints
+        return self.export_gpx(path, waypoints)
+
+    ##
+    #  \brief Export the track as a GPX 1.1 file (F25).
+    #
+    # @param path           GPX file to write
+    # @param waypoints      True to add the waypoints as wpt elements
+    # @return               True when written
+    #
+    def export_gpx(self, path, waypoints=False):
+        name = self.project_dir.name if self.project_dir is not None else ""
+        try:
+            Path(path).write_text(track_to_gpx(self.track, name, waypoints), encoding="utf-8")
+        except OSError as error:
+            self.show_error(
+                self.tr("Export GPX"),
+                self.tr("Cannot write “{0}”: {1}").format(path, error.strerror or error),
+            )
+            return False
+        self.statusBar().showMessage(self.tr("Track exported: {0}").format(path), 10000)
+        return True
+
+    ##
+    #  \brief Ask what to do with unsaved changes, then do it.
+    #
+    # @return               True when the work can be dropped: no change,
+    #                       saved, or discarded
+    #
+    def confirm_discard(self):
+        if not self.is_modified():
+            return True
+        answer = self.ask_save_changes()
+        if answer == SAVE:
+            return self.save_project()
+        return answer == DISCARD
+
+    # -------------------------------------------------------------- dialogs
+
+    ##
+    #  \brief Ask whether to save the unsaved changes.
+    #
+    # @return               SAVE, DISCARD or CANCEL
+    #
+    def ask_save_changes(self):
+        buttons = QtWidgets.QMessageBox.StandardButton
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            self.tr("Unsaved changes"),
+            self.tr("The project has unsaved changes. Save them?"),
+            buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save,
+        )
+        if answer == buttons.Save:
+            return SAVE
+        if answer == buttons.Discard:
+            return DISCARD
+        return CANCEL
+
+    ##
+    #  \brief Ask for a project folder.
+    #
+    # @param new            True to choose a folder for a new project
+    # @return               folder path (str), empty when cancelled
+    #
+    def choose_project_folder(self, new):
+        title = self.tr("Save project in a new or empty folder") if new else self.tr("Open project")
+        start = str(self.project_dir.parent) if self.project_dir is not None else ""
+        return QtWidgets.QFileDialog.getExistingDirectory(self, title, start)
+
+    ##
+    #  \brief Ask for the GPX file to write.
+    #
+    # @param path           proposed file
+    # @param waypoints      initial state of the "Include waypoints" option
+    # @return               (path, waypoints), or None when cancelled
+    #
+    def choose_gpx_file(self, path, waypoints):
+        dialog = GpxFileDialog(path, waypoints, self)
+        if not dialog.exec() or not dialog.path():
+            return None
+        return dialog.path(), dialog.include_waypoints()
+
+    ##
+    #  \brief Report an error to the user.
+    #
+    # @param title          dialog title
+    # @param text           error description
+    #
+    def show_error(self, title, text):
+        QtWidgets.QMessageBox.warning(self, title, text)
+
+    # -------------------------------------------------------- project tools
+
+    ##
+    #  \brief Write the work into a project folder.
+    #
+    #       The image is copied into the folder first, and the copy becomes
+    #       the loaded image.
+    #
+    # @param folder         project folder
+    # @return               True when written
+    #
+    def _write_project(self, folder):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            project_io.tiles_dir(folder).mkdir(parents=True, exist_ok=True)
+            if self.underlay.has_image():
+                copy = project_io.copy_image(self.underlay.path(), folder)
+                self.underlay.set_path(copy)
+            else:
+                project_io.remove_image_copies(folder)
+            project_io.write_project(folder, self.project_state())
+        except OSError as error:
+            self.show_error(
+                self.tr("Save project"),
+                self.tr("Cannot save the project in “{0}”: {1}").format(
+                    folder, error.strerror or error
+                ),
+            )
+            return False
+        self._mark_saved()
+        self.statusBar().showMessage(self.tr("Project saved: {0}").format(folder), 10000)
+        return True
+
+    ##
+    #  \brief Load the image of a project with its calibration and display
+    #         choices.
+    #
+    # @param state          project.ImageState
+    #
+    def _restore_image(self, state):
+        pairs = [(image, geo.latlon_to_world(*latlon)) for image, latlon in state.pairs]
+        if not self.underlay.restore(
+            state.file, pairs, state.transform, state.retouched, state.merged, state.preview
+        ):
+            self.show_error(
+                self.tr("Open project"),
+                self.tr("Cannot read the image “{0}”.").format(state.file),
+            )
+            return
+        self.show_image_action.setChecked(state.visible)
+        self.underlay.set_above(state.above)
+        self.underlay.set_advanced(state.advanced)
+        self.opacity_slider.setValue(state.opacity)
+        self.image_panel.show()
+
+    ##
+    #  \brief Follow a change of the open project: title, actions and saved
+    #         state.
+    #
+    def _project_changed(self):
+        self.close_project_action.setEnabled(self.project_dir is not None)
+        self._mark_saved()
+
+    ##
+    #  \brief Take the current state as the saved one.
+    #
+    def _mark_saved(self):
+        self._saved_state = self.project_state()
+        self._update_title()
+        self._update_modified()
+
+    ##
+    #  \brief Show the project name in the window title.
+    #
+    def _update_title(self):
+        if self.project_dir is None:
+            self.setWindowTitle("Hike[*]")
+        else:
+            self.setWindowTitle(f"Hike — {self.project_dir.name}[*]")
+
+    ##
+    #  \brief Show whether there are unsaved changes (asterisk in the title).
+    #
+    def _update_modified(self):
+        self.setWindowModified(self.is_modified())
 
     # ---------------------------------------------------------------- slots
 
@@ -545,6 +977,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tr("Length: {0}").format(format_length(self.track.length_metres()))
         )
         self.clear_track_action.setEnabled(len(self.track) > 0)
+        self.export_gpx_action.setEnabled(len(self.track) >= 2)
 
     ##
     #  \brief Show a pair entry hint in the status bar.
@@ -575,11 +1008,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.cursor_label.setText(f"{lat:.5f}°, {lon:.5f}°")
 
     ##
-    #  \brief Stop background work and remove the temporary cache on close.
+    #  \brief Ask about unsaved changes, then stop background work and
+    #         remove the temporary cache on close.
     #
     # @param event          close event
     #
     def closeEvent(self, event):
+        if not self.confirm_discard():
+            event.ignore()
+            return
         self.tile_loader.shutdown()
         self.place_search.shutdown()
         if self._temp_cache is not None:

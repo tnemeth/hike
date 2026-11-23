@@ -41,7 +41,7 @@ settings = QtCore.QSettings(cache_dir.name + "/hike.ini", QtCore.QSettings.Forma
 window = MainWindow(tile_loader=loader, settings=settings)
 window.show()
 app.processEvents()
-assert window.windowTitle() == "Hike"
+assert window.windowTitle() == "Hike[*]"
 assert qt_translations_path()
 window.close()
 print(QT_API)
