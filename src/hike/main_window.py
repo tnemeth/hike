@@ -3,7 +3,7 @@
 import tempfile
 from pathlib import Path
 
-from hike import __version__, geo
+from hike import __version__, geo, messages
 from hike import project as project_io
 from hike.dialogs import GoToDialog, GpxFileDialog
 from hike.geocoder import PlaceSearch
@@ -764,7 +764,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             data = project_io.read_project(folder)
         except project_io.ProjectError as error:
-            self.show_error(self.tr("Open project"), str(error))
+            self.show_error(self.tr("Open project"), messages.translated(error))
             return False
 
         self._use_caches(folder)

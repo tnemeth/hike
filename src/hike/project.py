@@ -28,9 +28,24 @@ FORMAT_VERSION = 1
 #
 #       Its message is meant for the user: it names project.json and the cause,
 #       such as an I/O error, invalid JSON or an unsupported format version.
+#       The English template and its values are kept apart, so that the
+#       interface can translate the message (see hike.messages).
 #
 class ProjectError(Exception):
-    pass
+    ##
+    #  \brief Build the error from a message template and its values.
+    #
+    #       The message, str(error), is the template filled with the values.
+    #
+    # @param template       English message with {0}, {1}… placeholders
+    # @param values         values of the placeholders
+    #
+    def __init__(self, template, *values):
+        super().__init__(template.format(*values))
+        ## English message template.
+        self.template = template
+        ## Values of the placeholders, in order.
+        self.values = values
 
 
 ##
@@ -187,23 +202,26 @@ def read_project(folder):
     try:
         content = json.loads(project_file(folder).read_text(encoding="utf-8"))
     except OSError as error:
-        raise ProjectError(f"cannot read {PROJECT_FILE}: {error.strerror or error}") from error
+        reason = error.strerror or error
+        raise ProjectError("cannot read {0}: {1}", PROJECT_FILE, reason) from error
     except ValueError as error:
-        raise ProjectError(f"{PROJECT_FILE} is not valid JSON: {error}") from error
+        raise ProjectError("{0} is not valid JSON: {1}", PROJECT_FILE, error) from error
     if not isinstance(content, dict) or content.get("format") != FORMAT_NAME:
-        raise ProjectError(f"{PROJECT_FILE} is not a Hike project")
+        raise ProjectError("{0} is not a Hike project", PROJECT_FILE)
     version = content.get("version")
     if not isinstance(version, int) or version < 1:
-        raise ProjectError(f"{PROJECT_FILE} has no valid format version")
+        raise ProjectError("{0} has no valid format version", PROJECT_FILE)
     if version > FORMAT_VERSION:
         raise ProjectError(
-            f"{PROJECT_FILE} uses format version {version}; "
-            f"this version of Hike reads up to version {FORMAT_VERSION}"
+            "{0} uses format version {1}; this version of Hike reads up to version {2}",
+            PROJECT_FILE,
+            version,
+            FORMAT_VERSION,
         )
     try:
         return _from_dict(folder, content)
     except (KeyError, TypeError, ValueError, IndexError) as error:
-        raise ProjectError(f"{PROJECT_FILE} is damaged: {error!r}") from error
+        raise ProjectError("{0} is damaged: {1}", PROJECT_FILE, repr(error)) from error
 
 
 # ---------------------------------------------------------------- contents

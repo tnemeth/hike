@@ -255,7 +255,8 @@ class _MoveGesture:
     #
     def release(self):
         if self._moved:
-            self._editor.push(self._editor.tr("Move waypoint"), self._before)
+            text = QtCore.QCoreApplication.translate("TrackEditor", "Move waypoint")
+            self._editor.push(text, self._before)
 
 
 ##
@@ -306,7 +307,8 @@ class _InsertGesture:
     #
     def release(self):
         self._insert()
-        self._editor.push(self._editor.tr("Insert waypoint"), self._before)
+        text = QtCore.QCoreApplication.translate("TrackEditor", "Insert waypoint")
+        self._editor.push(text, self._before)
 
     ##
     #  \brief Insert the waypoint, once.

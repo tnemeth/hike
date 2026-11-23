@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hike import calibration
+from hike import calibration, messages
 from hike.qt import QtCore, QtGui, QtWidgets, Signal
 
 Qt = QtCore.Qt
@@ -880,7 +880,8 @@ class UnderlayImage(QtCore.QObject):
             try:
                 matrix = calibration.fit_transform(image_points, world_points)
             except (ValueError, np.linalg.LinAlgError) as error:
-                self.message.emit(self.tr("Calibration impossible: {0}").format(error))
+                reason = messages.translated(error)
+                self.message.emit(self.tr("Calibration impossible: {0}").format(reason))
         self.set_transform(matrix)
 
     ##

@@ -8,7 +8,7 @@
 import json
 import threading
 
-from hike import routing
+from hike import messages, routing
 from hike.qt import QtCore, Signal
 
 # Delay without track change before routes are requested, milliseconds.
@@ -308,8 +308,8 @@ class RouteController(QtCore.QObject):
     ##
     #  \brief Apply a computed route, or mark its segments failed.
     #
-    #       Skipped requests are ignored. The error message is emitted only when
-    #       the track still had a pending segment for the key.
+    #       Skipped requests are ignored. The error message is translated, and
+    #       emitted only when the track still had a pending segment for the key.
     #
     # @param key            (a, b)
     # @param geometry       route, or None
@@ -320,4 +320,4 @@ class RouteController(QtCore.QObject):
             return
         a, b = key
         if self._track.apply_route(a, b, geometry) and error:
-            self.message.emit(error)
+            self.message.emit(messages.translated_text(error))
