@@ -8,6 +8,8 @@
 #   lint [ARGS]      run "ruff check" on src/ and tests/
 #   tr               update the translation sources (.ts) from the code,
 #                    then compile them (.qm)
+#   deb [ARGS]       build the Debian package into dist/, run lintian, then
+#                    install it in a fresh container
 #   run [ARGS]       start the application on the local display
 #                    (Wayland when WAYLAND_DISPLAY is set, X11 otherwise;
 #                    force with HIKE_DISPLAY=wayland or HIKE_DISPLAY=x11)
@@ -35,7 +37,7 @@ die() {
 #  \brief Print the usage text (the header comment of this script).
 #
 usage() {
-    sed -n '2,17s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '2,19s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 ##
@@ -127,6 +129,70 @@ cmd_tr() {
         echo "docker.sh: lrelease not found (package qt6-l10n-tools)" >&2
         exit 1
     '
+}
+
+##
+#  \brief Build the Debian package, check it, and copy it to dist/.
+#
+#       dpkg-buildpackage writes its results next to the source tree, so the
+#       build runs on a copy in the container, which leaves the repository
+#       untouched. The tests run against the built package: PYTHONPATH is
+#       cleared. DEB_BUILD_OPTIONS is passed on (e.g. "nocheck" skips the
+#       tests). lintian findings are shown but do not fail the command.
+#
+# @param $@             extra dpkg-buildpackage arguments
+#
+cmd_deb() {
+    mkdir -p "$REPO/dist"
+    run_container -e PYTHONPATH= -e DEB_BUILD_OPTIONS="${DEB_BUILD_OPTIONS:-}" -- \
+        bash -c '
+        set -euo pipefail
+        build=/tmp/build/hike
+        mkdir -p "$build"
+        cp -a src tests data debian pyproject.toml LICENSE "$build"
+        find "$build" -name __pycache__ -type d -prune -exec rm -rf {} +
+        cd "$build"
+        dpkg-buildpackage -us -uc -b "$@"
+        cd ..
+        lintian --info *.changes || echo "docker.sh: lintian reported problems" >&2
+        cp *.deb *.buildinfo *.changes /src/dist/
+        ls -l /src/dist
+    ' deb "$@"
+    install_deb
+}
+
+##
+#  \brief Install the built package in a fresh Debian testing container.
+#
+#       Checks that the dependencies are enough: apt installs the package
+#       from dist/, then the hike command starts, every module imports with
+#       PyQt6, and the manual pages are in place. The newest .deb of dist/ is
+#       used. Needs network access for apt.
+#
+install_deb() {
+    local deb
+    deb="$(ls -t "$REPO"/dist/hike_*_all.deb | head -n 1)"
+    echo "=== Installing $(basename "$deb") in a fresh container ==="
+    docker run --rm \
+        -e DEBIAN_FRONTEND=noninteractive \
+        -e QT_QPA_PLATFORM=offscreen \
+        -v "$deb:/tmp/hike.deb:ro" \
+        "$(base_image)" bash -c '
+        set -euo pipefail
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends /tmp/hike.deb >/dev/null
+        hike --help
+        python3 -c "import hike.app, hike.qt; print(\"binding:\", hike.qt.QT_API)"
+        ls /usr/share/man/man1/hike.1.gz /usr/share/man/fr/man1/hike.1.gz
+        echo "docker.sh: package installed and started"
+    '
+}
+
+##
+#  \brief Print the base image of files/Dockerfile (its FROM line).
+#
+base_image() {
+    sed -n 's/^FROM[[:space:]]\{1,\}//p' "$REPO/files/Dockerfile" | head -n 1
 }
 
 ##
@@ -263,6 +329,7 @@ case "$command" in
     test) cmd_test "$@" ;;
     lint) cmd_lint "$@" ;;
     tr) cmd_tr "$@" ;;
+    deb) cmd_deb "$@" ;;
     run) cmd_run "$@" ;;
     shell) cmd_shell "$@" ;;
     -h | --help | help | "") usage ;;

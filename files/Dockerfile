@@ -33,13 +33,17 @@ RUN apt-get update \
         # Translations
         pyqt6-dev-tools \
         qt6-l10n-tools \
-        # Debian packaging
+        # Debian packaging, and lintian to check the package;
+        # dpkg-buildpackage always requires build-essential
+        build-essential \
         debhelper \
         dh-python \
         pybuild-plugin-pyproject \
+        python3-all \
         python3-setuptools \
         dpkg-dev \
         fakeroot \
+        lintian \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
