@@ -47,6 +47,16 @@ chemins, et inversement.
 Les itinéraires en échec, par exemple hors connexion, peuvent être
 recalculés avec
 .BR "Édition \(-> Relancer les itinéraires en échec" .
+.SS Profil d'altitude
+Le panneau
+.BR Profil ,
+sous la carte, dessine l'altitude le long de la trace, avec une ligne à
+chaque point de passage.
+Le survoler marque l'endroit sur la carte.
+La barre d'état affiche le dénivelé positif, le dénivelé négatif et les
+altitudes extrêmes.
+Les altitudes sont lues dans les tuiles Terrain Tiles d'AWS Open Data,
+téléchargées en tâche de fond et gardées dans un cache sur le disque.
 .SS Image d'une carte
 Une carte numérisée ou photographiée s'ouvre à côté de la carte
 .RB ( "Fichier \(-> Ouvrir une image" ).
@@ -61,10 +71,11 @@ Un mode avancé permet de retoucher l'image elle-même.
 Les points de calage ne font jamais partie de la trace ni du fichier GPX.
 .SS Projets
 Un projet est un dossier qui contient la trace, une copie de l'image, son
-calage, la position de départ et les données de carte mises en cache pour
-le projet. Il peut ainsi être rouvert hors connexion.
+calage, la position de départ et les données de carte et d'altitude mises
+en cache pour le projet. Il peut ainsi être rouvert hors connexion.
 .B Fichier \(-> Exporter en GPX
-écrit la trace dans un fichier GPX.
+écrit la trace dans un fichier GPX, avec l'altitude de chaque point
+quand les données d'altitude sont disponibles.
 .SH OPTIONS
 .TP
 .BI \-\-lang " CODE"
@@ -113,6 +124,11 @@ Le second arrête l'application immédiatement.
 .SH NOTES
 Données cartographiques \(co les contributeurs d'OpenStreetMap,
 disponibles sous la licence Open Database License.
+.PP
+Données d'altitude : Mapzen Terrain Tiles, issues de USGS (SRTM, 3DEP,
+GMTED2010), NOAA (ETOPO1), Copernicus (EU-DEM), Geoscience Australia,
+data.gv.at, Ressources naturelles Canada (CDEM), INEGI, LINZ, Kartverket,
+Environment Agency et ArcticDEM.
 .SH VOIR AUSSI
 .UR https://www.openstreetmap.org/
 OpenStreetMap

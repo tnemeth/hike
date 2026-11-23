@@ -45,6 +45,15 @@ paths.
 Routes that failed, for instance while offline, can be computed again
 with
 .BR "Edit \(-> Retry failed routes" .
+.SS Elevation profile
+The
+.B Profile
+panel, below the map, draws the elevation along the track, with a line
+at each waypoint.
+Hovering it marks the place on the map.
+The status bar shows the climb, the descent and the elevation range.
+Elevations are read from the Terrain Tiles of AWS Open Data, downloaded
+in the background and kept in a disk cache.
 .SS Scanned map image
 A scanned or photographed map can be opened beside the map
 .RB ( "File \(-> Open image" ).
@@ -57,10 +66,11 @@ An advanced mode retouches the image itself.
 Calibration points are never part of the track or of the GPX file.
 .SS Projects
 A project is a folder holding the track, a copy of the image, its
-calibration, the start position and the map data cached for the
-project, so that it can be opened again offline.
+calibration, the start position and the map and elevation data cached
+for the project, so that it can be opened again offline.
 .B File \(-> Export GPX
-writes the track as a GPX file.
+writes the track as a GPX file, with the elevation of every point when
+the elevation data is available.
 .SH OPTIONS
 .TP
 .BI \-\-lang " CODE"
@@ -108,6 +118,11 @@ A second one stops the application at once.
 .SH NOTES
 Map data \(co OpenStreetMap contributors, available under the Open
 Database License.
+.PP
+Elevation data: Mapzen Terrain Tiles, from USGS (SRTM, 3DEP,
+GMTED2010), NOAA (ETOPO1), Copernicus (EU-DEM), Geoscience Australia,
+data.gv.at, Natural Resources Canada (CDEM), INEGI, LINZ, Kartverket,
+Environment Agency and ArcticDEM.
 .SH SEE ALSO
 .UR https://www.openstreetmap.org/
 OpenStreetMap

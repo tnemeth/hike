@@ -30,15 +30,19 @@ packages only: no virtual environment is needed.
   Routes are computed locally, in the background, from OpenStreetMap data
   downloaded from the Overpass API. A right click on a segment switches it
   between a straight line and the paths.
+- **Elevation profile**: a panel below the map draws the elevation along
+  the track, with the waypoints. Hovering it marks the place on the map.
+  The status bar shows the climb, the descent and the elevation range.
+  Elevations come from the Terrain Tiles of AWS Open Data.
 - **Scanned map image**: open a scanned or photographed map beside the map,
   calibrate it with pairs of points, then merge it above or below the map
   with an adjustable opacity. Handles move, rotate and scale it; an advanced
   mode retouches the image. Calibration points never go into the track or
   the GPX file.
 - **Projects**: a project folder holds the track, a copy of the image, its
-  calibration, the start position and the cached map data, so that it can
-  be opened again offline.
-- **GPX export** of the track.
+  calibration, the start position and the cached map and elevation data,
+  so that it can be opened again offline.
+- **GPX export** of the track, with the elevation of every point.
 - **Interface** in English and French.
 
 
@@ -53,7 +57,7 @@ Python 3.10 or later, and these Debian packages:
 | `python3-requests` | Downloads (tiles, search, Overpass) |
 | `python3-networkx` | Path following                      |
 | `python3-gpxpy`    | GPX export                          |
-| `python3-numpy`    | Image calibration                   |
+| `python3-numpy`    | Image calibration, elevations       |
 
 `python3-pyqt5` can replace or complement `python3-pyqt6`.
 
@@ -184,3 +188,9 @@ later. See [LICENSE](LICENSE).
 
 Map data © OpenStreetMap contributors, available under the Open Database
 License.
+
+Elevation data: Mapzen Terrain Tiles, from USGS (SRTM, 3DEP, GMTED2010),
+NOAA (ETOPO1), Copernicus (EU-DEM), Geoscience Australia, data.gv.at,
+Natural Resources Canada (CDEM), INEGI, LINZ, Kartverket, Environment Agency
+and ArcticDEM. See the
+[attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).

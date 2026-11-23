@@ -180,224 +180,229 @@
 </context><context>
     <name>MainWindow</name>
     <message>
-        <location filename="../main_window.py" line="154" />
+        <location filename="../main_window.py" line="150" />
+        <source>Profile</source>
+        <translation>Profil</translation>
+    </message>
+    <message>
+        <location filename="../main_window.py" line="184" />
         <source>&amp;Quit</source>
         <translation>&amp;Quitter</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="158" />
+        <location filename="../main_window.py" line="188" />
         <source>Zoom &amp;in</source>
         <translation>Zoom a&amp;vant</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="162" />
+        <location filename="../main_window.py" line="192" />
         <source>Zoom &amp;out</source>
         <translation>Zoom a&amp;rrière</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="166" />
+        <location filename="../main_window.py" line="196" />
         <source>&amp;Go to coordinates…</source>
         <translation>&amp;Aller aux coordonnées…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="170" />
+        <location filename="../main_window.py" line="200" />
         <source>Go to &amp;start position</source>
         <translation>Aller à la position de &amp;départ</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="174" />
+        <location filename="../main_window.py" line="204" />
         <source>Set current view as start position</source>
         <translation>Définir la vue actuelle comme position de départ</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="177" />
+        <location filename="../main_window.py" line="207" />
         <source>&amp;Open project…</source>
         <translation>&amp;Ouvrir un projet…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="181" />
+        <location filename="../main_window.py" line="211" />
         <source>&amp;Save project</source>
         <translation>&amp;Enregistrer le projet</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="185" />
+        <location filename="../main_window.py" line="215" />
         <source>Save project &amp;as…</source>
         <translation>Enregistrer le projet &amp;sous…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="189" />
+        <location filename="../main_window.py" line="219" />
         <source>&amp;Close project</source>
         <translation>&amp;Fermer le projet</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="193" />
+        <location filename="../main_window.py" line="223" />
         <source>Open &amp;image…</source>
         <translation>Ouvrir une &amp;image…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="197" />
+        <location filename="../main_window.py" line="227" />
         <source>&amp;Export GPX…</source>
         <translation>E&amp;xporter en GPX…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="201" />
+        <location filename="../main_window.py" line="231" />
         <source>Show &amp;image</source>
         <translation>Afficher l'&amp;image</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="206" />
+        <location filename="../main_window.py" line="236" />
         <source>&amp;Remove image</source>
         <translation>Re&amp;tirer l'image</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="209" />
+        <location filename="../main_window.py" line="239" />
         <source>&amp;Undo</source>
         <translation>&amp;Annuler</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="211" />
+        <location filename="../main_window.py" line="241" />
         <source>&amp;Redo</source>
         <translation>&amp;Rétablir</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="214" />
+        <location filename="../main_window.py" line="244" />
         <source>&amp;Draw track</source>
         <translation>&amp;Dessiner la trace</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="218" />
+        <location filename="../main_window.py" line="248" />
         <source>Click: add a waypoint at the end. Drag the track: insert a waypoint. Drag a waypoint: move it. Right-click a waypoint: delete it; a segment: follow paths or straight line.</source>
         <translation>Clic : ajouter un point à la fin. Glisser la trace : insérer un point. Glisser un point : le déplacer. Clic droit sur un point : le supprimer ; sur un segment : suivre les chemins ou ligne droite.</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="226" />
+        <location filename="../main_window.py" line="256" />
         <source>&amp;Follow paths</source>
         <translation>&amp;Suivre les chemins</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="230" />
+        <location filename="../main_window.py" line="260" />
         <source>New segments follow the paths of the map instead of straight lines</source>
         <translation>Les nouveaux segments suivent les chemins de la carte au lieu de lignes droites</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="235" />
+        <location filename="../main_window.py" line="265" />
         <source>Retry &amp;failed routes</source>
         <translation>Relancer les itinéraires en é&amp;chec</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="238" />
+        <location filename="../main_window.py" line="268" />
         <source>Cancel pair</source>
         <translation>Annuler la paire</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="243" />
+        <location filename="../main_window.py" line="273" />
         <source>&amp;Clear track</source>
         <translation>&amp;Effacer la trace</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="246" />
+        <location filename="../main_window.py" line="276" />
         <source>&amp;About Hike</source>
         <translation>À &amp;propos de Hike</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="256" />
+        <location filename="../main_window.py" line="286" />
         <source>&amp;File</source>
         <translation>&amp;Fichier</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="267" />
+        <location filename="../main_window.py" line="297" />
         <source>&amp;Edit</source>
         <translation>É&amp;dition</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="276" />
+        <location filename="../main_window.py" line="306" />
         <source>&amp;View</source>
         <translation>&amp;Affichage</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="291" />
+        <location filename="../main_window.py" line="322" />
         <source>&amp;Help</source>
         <translation>Aid&amp;e</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="302" />
+        <location filename="../main_window.py" line="334" />
         <source>Main</source>
         <translation>Principale</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="316" />
+        <location filename="../main_window.py" line="350" />
         <source>Search a place…</source>
         <translation>Chercher un lieu…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="330" />
+        <location filename="../main_window.py" line="364" />
         <source>Opacity of the top layer: lower it to see the layer below</source>
         <translation>Opacité de la couche du dessus : la baisser pour voir la couche du dessous</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="418" />
-        <location filename="../main_window.py" line="398" />
+        <location filename="../main_window.py" line="457" />
+        <location filename="../main_window.py" line="437" />
         <source>Open image</source>
         <translation>Ouvrir une image</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="400" />
+        <location filename="../main_window.py" line="439" />
         <source>Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp)</source>
         <translation>Images (*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp)</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="976" />
-        <location filename="../main_window.py" line="418" />
+        <location filename="../main_window.py" line="1035" />
+        <location filename="../main_window.py" line="457" />
         <source>Cannot read the image “{0}”.</source>
         <translation>Impossible de lire l'image « {0} ».</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="423" />
+        <location filename="../main_window.py" line="462" />
         <source>Image loaded: {0}</source>
         <translation>Image chargée : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="468" />
+        <location filename="../main_window.py" line="507" />
         <source>Image opacity:</source>
         <translation>Opacité de l'image :</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="472" />
+        <location filename="../main_window.py" line="511" />
         <source>Map opacity:</source>
         <translation>Opacité de la carte :</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="529" />
+        <location filename="../main_window.py" line="568" />
         <source>Project start position set: {0:.5f}°, {1:.5f}°, zoom {2}</source>
         <translation>Position de départ du projet définie : {0:.5f}°, {1:.5f}°, zoom {2}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="540" />
+        <location filename="../main_window.py" line="579" />
         <source>Start position saved: {0:.5f}°, {1:.5f}°, zoom {2}</source>
         <translation>Position de départ enregistrée : {0:.5f}°, {1:.5f}°, zoom {2}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="553" />
+        <location filename="../main_window.py" line="592" />
         <source>Searching “{0}”…</source>
         <translation>Recherche de « {0} »…</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="581" />
+        <location filename="../main_window.py" line="620" />
         <source>Search results</source>
         <translation>Résultats de la recherche</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="581" />
+        <location filename="../main_window.py" line="620" />
         <source>Places found:</source>
         <translation>Lieux trouvés :</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="593" />
+        <location filename="../main_window.py" line="632" />
         <source>About Hike</source>
         <translation>À propos de Hike</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="603" />
+        <location filename="../main_window.py" line="644" />
         <source>Hike {0}
 Qt {1}, {2} {3}
 Map data © OpenStreetMap contributors</source>
@@ -406,100 +411,120 @@ Qt {1}, {2} {3}
 Données cartographiques © les contributeurs d'OpenStreetMap</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="950" />
-        <location filename="../main_window.py" line="704" />
+        <location filename="../main_window.py" line="648" />
+        <source>Elevation data: {0}, from {1}</source>
+        <translation>Données d'altitude : {0}, issues de {1}</translation>
+    </message>
+    <message>
+        <location filename="../main_window.py" line="1009" />
+        <location filename="../main_window.py" line="750" />
         <source>Save project</source>
         <translation>Enregistrer le projet</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="705" />
+        <location filename="../main_window.py" line="751" />
         <source>Choose a new or empty folder for the project: “{0}” is not empty.</source>
         <translation>Choisir un dossier nouveau ou vide pour le projet : « {0} » n'est pas vide.</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="727" />
+        <location filename="../main_window.py" line="775" />
         <source>Cached map data not moved into the project: {0}</source>
         <translation>Données de carte en cache non déplacées dans le projet : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="975" />
-        <location filename="../main_window.py" line="897" />
-        <location filename="../main_window.py" line="767" />
+        <location filename="../main_window.py" line="1034" />
+        <location filename="../main_window.py" line="956" />
+        <location filename="../main_window.py" line="815" />
         <source>Open project</source>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="838" />
+        <location filename="../main_window.py" line="893" />
         <source>Export GPX</source>
         <translation>Exporter en GPX</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="839" />
+        <location filename="../main_window.py" line="894" />
         <source>Cannot write “{0}”: {1}</source>
         <translation>Impossible d'écrire « {0} » : {1}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="842" />
+        <location filename="../main_window.py" line="898" />
         <source>Track exported: {0}</source>
         <translation>Trace exportée : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="876" />
+        <location filename="../main_window.py" line="900" />
+        <source>Track exported without elevations: {0}</source>
+        <translation>Trace exportée sans altitudes : {0}</translation>
+    </message>
+    <message>
+        <location filename="../main_window.py" line="935" />
         <source>Unsaved changes</source>
         <translation>Modifications non enregistrées</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="877" />
+        <location filename="../main_window.py" line="936" />
         <source>The project has unsaved changes. Save them?</source>
         <translation>Le projet a des modifications non enregistrées. Les enregistrer ?</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="897" />
+        <location filename="../main_window.py" line="956" />
         <source>Save project in a new or empty folder</source>
         <translation>Enregistrer le projet dans un dossier nouveau ou vide</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="951" />
+        <location filename="../main_window.py" line="1010" />
         <source>Cannot save the project in “{0}”: {1}</source>
         <translation>Impossible d'enregistrer le projet dans « {0} » : {1}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="957" />
+        <location filename="../main_window.py" line="1016" />
         <source>Project saved: {0}</source>
         <translation>Projet enregistré : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1069" />
+        <location filename="../main_window.py" line="1130" />
         <source>No place found for “{0}”.</source>
         <translation>Aucun lieu trouvé pour « {0} ».</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1086" />
+        <location filename="../main_window.py" line="1147" />
         <source>Search failed: {0}</source>
         <translation>Échec de la recherche : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1162" />
+        <location filename="../main_window.py" line="1223" />
         <source>Press T or click "Draw track" to edit the track.</source>
         <translation>Appuyer sur T ou cliquer sur « Dessiner la trace » pour modifier la trace.</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1185" />
+        <location filename="../main_window.py" line="1246" />
         <source>Routing… ({0})</source>
         <translation>Calcul d'itinéraire… ({0})</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1199" />
+        <location filename="../main_window.py" line="1260" />
         <source>No route: {0}</source>
         <translation>Pas d'itinéraire : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1213" />
+        <location filename="../main_window.py" line="1274" />
         <source>Length: {0}</source>
         <translation>Longueur : {0}</translation>
     </message>
     <message>
-        <location filename="../main_window.py" line="1239" />
+        <location filename="../main_window.py" line="1296" />
+        <source>↑ {0} m ↓ {1} m · {2}–{3} m</source>
+        <translation>↑ {0} m ↓ {1} m · {2}–{3} m</translation>
+    </message>
+    <message>
+        <location filename="../main_window.py" line="1313" />
+        <source>No elevation data: {0}</source>
+        <translation>Pas de données d'altitude : {0}</translation>
+    </message>
+    <message>
+        <location filename="../main_window.py" line="1337" />
         <source>Zoom {0}</source>
         <translation>Zoom {0}</translation>
     </message>
@@ -596,42 +621,64 @@ Données cartographiques © les contributeurs d'OpenStreetMap</translation>
         <translation>{0} est endommagé : {1}</translation>
     </message>
 </context><context>
+    <name>ProfileView</name>
+    <message>
+        <location filename="../profile_view.py" line="151" />
+        <source>Loading elevation data…</source>
+        <translation>Chargement des données d'altitude…</translation>
+    </message>
+    <message>
+        <location filename="../profile_view.py" line="153" />
+        <source>Elevation data unavailable.</source>
+        <translation>Données d'altitude indisponibles.</translation>
+    </message>
+    <message>
+        <location filename="../profile_view.py" line="156" />
+        <source>Add at least two waypoints to see the elevation profile.</source>
+        <translation>Ajoutez au moins deux points de passage pour voir le profil d'altitude.</translation>
+    </message>
+    <message>
+        <location filename="../profile_view.py" line="413" />
+        <source>Elevation: {0}</source>
+        <translation>Altitude : {0}</translation>
+    </message>
+</context><context>
     <name>TrackEditor</name>
     <message>
-        <location filename="../track_layer.py" line="258" />
+        <location filename="../track_layer.py" line="305" />
         <source>Move waypoint</source>
         <translation>Déplacer un point</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="433" />
-        <location filename="../track_layer.py" line="310" />
+        <location filename="../track_layer.py" line="480" />
+        <location filename="../track_layer.py" line="357" />
         <source>Insert waypoint</source>
         <translation>Insérer un point</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="436" />
+        <location filename="../track_layer.py" line="483" />
         <source>Add waypoint</source>
         <translation>Ajouter un point</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="457" />
+        <location filename="../track_layer.py" line="504" />
         <source>Delete waypoint</source>
         <translation>Supprimer un point</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="484" />
-        <location filename="../track_layer.py" line="469" />
+        <location filename="../track_layer.py" line="531" />
+        <location filename="../track_layer.py" line="516" />
         <source>Follow paths</source>
         <translation>Suivre les chemins</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="485" />
-        <location filename="../track_layer.py" line="469" />
+        <location filename="../track_layer.py" line="532" />
+        <location filename="../track_layer.py" line="516" />
         <source>Straight line</source>
         <translation>Ligne droite</translation>
     </message>
     <message>
-        <location filename="../track_layer.py" line="506" />
+        <location filename="../track_layer.py" line="553" />
         <source>Clear track</source>
         <translation>Effacer la trace</translation>
     </message>
@@ -663,7 +710,7 @@ Données cartographiques © les contributeurs d'OpenStreetMap</translation>
         <translation>Appuyer sur « Ajouter une paire » et cliquer sur un point de l'image (ou simplement Ctrl + clic dessus), puis cliquer au même endroit sur la carte.</translation>
     </message>
     <message>
-        <location filename="../underlay.py" line="883" />
+        <location filename="../underlay.py" line="884" />
         <source>Calibration impossible: {0}</source>
         <translation>Calage impossible : {0}</translation>
     </message>
