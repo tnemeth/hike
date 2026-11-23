@@ -45,8 +45,8 @@ def _discard_unsaved_changes(monkeypatch):
 ##
 #  \brief Keep the tests off the network and free of blocking menus.
 #
-#       Overpass downloads fail as if offline, unless a test gives its own
-#       fake download to the Router. The segment mode menu is dismissed.
+#       Overpass and elevation downloads fail as if offline, unless a test
+#       gives its own fake download. The segment mode menu is dismissed.
 #
 # @param monkeypatch    pytest monkeypatch fixture
 #
@@ -58,6 +58,9 @@ def _offline_routing(monkeypatch):
         raise OSError("offline")
 
     monkeypatch.setattr(routing, "fetch_cell", offline)
+    from hike import elevation
+
+    monkeypatch.setattr(elevation, "fetch_terrarium_tile", offline)
     track_layer = sys.modules.get("hike.track_layer")
     if track_layer is not None:
         monkeypatch.setattr(
@@ -138,5 +141,69 @@ def tile_loader(tile_server, tmp_path):
     from hike.tiles import TileCache, TileLoader
 
     loader = TileLoader(TileCache(tmp_path / "tiles"), fetch=tile_server)
+    yield loader
+    loader.shutdown()
+
+
+##
+#  \brief Return the elevation of a pixel in the Terrarium test tile.
+#
+# @param col            pixel column, [0, 255]
+# @return               elevation, metres
+#
+def terrarium_elevation(col):
+    return 1000.0 + col
+
+
+##
+#  \brief Provide a 256×256 Terrarium PNG tile, rising eastwards.
+#
+#       The pixels of column c hold terrarium_elevation(c), the same in every
+#       tile.
+#
+# @param qapp           QApplication fixture from pytest-qt
+# @return               PNG data (bytes)
+#
+@pytest.fixture
+def terrarium_tile(qapp):
+    import numpy
+
+    from hike.qt import QtCore, QtGui
+
+    value = numpy.array([terrarium_elevation(col) for col in range(256)]) + 32768.0
+    rgb = numpy.zeros((256, 256, 3), dtype=numpy.uint8)
+    rgb[:, :, 0] = value // 256
+    rgb[:, :, 1] = value % 256
+    data = rgb.tobytes()
+    image = QtGui.QImage(data, 256, 256, 256 * 3, QtGui.QImage.Format.Format_RGB888)
+    buffer = QtCore.QBuffer()
+    buffer.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+##
+#  \brief Provide a fake elevation tile server.
+#
+# @param terrarium_tile PNG data served
+# @return               FakeTileServer
+#
+@pytest.fixture
+def elevation_server(terrarium_tile):
+    return FakeTileServer(terrarium_tile)
+
+
+##
+#  \brief Provide a TileLoader of elevation tiles using the fake server.
+#
+# @param elevation_server fake elevation tile server
+# @param tmp_path       pytest temporary directory
+# @return               TileLoader, shut down after the test
+#
+@pytest.fixture
+def elevation_loader(elevation_server, tmp_path):
+    from hike.tiles import TileCache, TileLoader
+
+    loader = TileLoader(TileCache(tmp_path / "elevation"), fetch=elevation_server)
     yield loader
     loader.shutdown()

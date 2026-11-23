@@ -4,6 +4,8 @@
 #     project.json      start position, image calibration, track
 #     image.<ext>       copy of the image
 #     cache/tiles/      map tiles, kept as long as the project exists
+#     cache/overpass/   paths downloaded for the routing
+#     cache/elevation/  elevation tiles
 #
 # This module does not use Qt, so it can be tested without a display.
 
@@ -17,6 +19,7 @@ PROJECT_FILE = "project.json"
 CACHE_DIR = "cache"
 TILES_DIR = "tiles"
 OVERPASS_DIR = "overpass"
+ELEVATION_DIR = "elevation"
 IMAGE_STEM = "image"
 FORMAT_NAME = "hike-project"
 FORMAT_VERSION = 1
@@ -133,6 +136,18 @@ def tiles_dir(folder):
 #
 def overpass_dir(folder):
     return Path(folder) / CACHE_DIR / OVERPASS_DIR
+
+
+##
+#  \brief Return the elevation tile cache directory of a project.
+#
+#       Only builds the path; the directory is not created here.
+#
+# @param folder         project folder
+# @return               Path of cache/elevation
+#
+def elevation_dir(folder):
+    return Path(folder) / CACHE_DIR / ELEVATION_DIR
 
 
 ##
