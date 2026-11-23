@@ -197,3 +197,24 @@ def test_nearest_segment():
     assert px == pytest.approx(mid_x)
     assert py == pytest.approx(ay)
     assert track.nearest_segment(mid_x, ay + 1e-3, 1e-4) is None
+
+
+##
+#  \brief load() replaces the track, keeps matching segments and
+#         rebuilds inconsistent ones as straight lines.
+#
+def test_load():
+    track = Track()
+    calls = []
+    track.subscribe(lambda: calls.append(1))
+    bent = (A, (45.01, 5.05), B)
+    track.load([A, B, C], [("routed", bent), (STRAIGHT, (B, C))])
+    assert track.points() == [A, B, C]
+    assert track.segments() == [Segment(bent, "routed"), Segment((B, C))]
+    assert calls == [1]
+
+    track.load([A, B, C], [(STRAIGHT, (A, C))])
+    assert track.segments() == [Segment((A, B)), Segment((B, C))]
+
+    track.load([], [])
+    assert len(track) == 0 and track.segments() == []

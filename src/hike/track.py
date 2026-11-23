@@ -165,6 +165,37 @@ class Track:
         self._segments = list(segments)
         self._notify()
 
+    ##
+    #  \brief Replace the whole track (project loading).
+    #
+    #       Segments that do not match the waypoints are rebuilt as straight
+    #       lines.
+    #
+    # @param points         waypoints, list of (lat, lon)
+    # @param segments       list of (mode, geometry); geometry is a sequence
+    #                       of (lat, lon) from one waypoint to the next
+    #
+    def load(self, points, segments):
+        points = [_as_point(point) for point in points]
+        built = [
+            Segment(tuple(_as_point(point) for point in geometry), mode)
+            for mode, geometry in segments
+        ]
+        expected = max(0, len(points) - 1)
+        if len(built) != expected or any(
+            len(segment.geometry) < 2
+            or segment.geometry[0] != points[index]
+            or segment.geometry[-1] != points[index + 1]
+            for index, segment in enumerate(built)
+        ):
+            built = [
+                self._make_segment(a, b, STRAIGHT)
+                for a, b in zip(points, points[1:], strict=False)
+            ]
+        self._points = points
+        self._segments = built
+        self._notify()
+
     # ------------------------------------------------------------ operations
 
     ##

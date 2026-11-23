@@ -370,3 +370,42 @@ def test_remove(calibrated):
     assert calibrated.pairs() == []
     assert not calibrated.is_preview()
     assert calibrated._test_scene.items() == []
+
+
+##
+#  \brief restore() keeps a saved (retouched) transform and the mode; with
+#         no transform, it fits one from the pairs.
+#
+# @param underlay       loaded underlay
+# @param image_file     path of the test image
+#
+def test_restore(underlay, image_file):
+    matrix = [[0.16, 0.0, 90.0], [0.0, 0.16, 40.0]]
+    assert underlay.restore(image_file, PAIRS, matrix, retouched=True, merged=True)
+    assert np.allclose(underlay.transform(), matrix)
+    assert underlay.is_retouched()
+    assert underlay.is_merged()
+    assert underlay.pairs() == list(PAIRS)
+    assert underlay._markers == []
+
+    assert underlay.restore(image_file, PAIRS, preview=True)
+    assert not underlay.is_retouched()
+    assert underlay.is_preview() and not underlay.is_merged()
+    assert underlay.center_world() == pytest.approx((120.0, 65.0))
+    assert len(underlay._markers) == 4
+
+    assert not underlay.restore(image_file.with_name("missing.png"), PAIRS)
+
+
+##
+#  \brief set_path() renames the loaded image only.
+#
+# @param underlay       loaded underlay
+# @param tmp_path       pytest temporary directory
+#
+def test_set_path(underlay, tmp_path):
+    underlay.set_path(tmp_path / "image.png")
+    assert underlay.path() == tmp_path / "image.png"
+    underlay.remove()
+    underlay.set_path(tmp_path / "other.png")
+    assert underlay.path() is None

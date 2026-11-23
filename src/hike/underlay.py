@@ -309,6 +309,47 @@ class UnderlayImage(QtCore.QObject):
         return True
 
     ##
+    #  \brief Load an image with a saved calibration (project loading).
+    #
+    #       A saved transform is used as is, so a manual retouch is kept.
+    #       Without one, the transform is fitted from the pairs.
+    #
+    # @param path           image file
+    # @param pairs          list of ((u, v), (x, y)): image pixel, world point
+    # @param matrix         2×3 transform (image → world), or None
+    # @param retouched      True when the transform was retouched by hand
+    # @param merged         True to merge the image with the map
+    # @param preview        True to turn the preview on
+    # @return               True on success, False when the file is unreadable
+    #
+    def restore(self, path, pairs, matrix=None, retouched=False, merged=False, preview=False):
+        if not self.load(path):
+            return False
+        self._pairs = [
+            ((float(u), float(v)), (float(x), float(y))) for (u, v), (x, y) in pairs
+        ]
+        if matrix is None:
+            self._pairs_changed()
+        else:
+            self.set_transform(matrix)
+            self._manual = bool(retouched)
+        self.set_preview(preview)
+        self.set_merged(merged)
+        self._refresh_markers()
+        self.message.emit(self._next_click_hint())
+        self.changed.emit()
+        return True
+
+    ##
+    #  \brief Change the path of the loaded image, after a copy of the file.
+    #
+    # @param path           new image file, same content
+    #
+    def set_path(self, path):
+        if self._item is not None:
+            self._path = Path(path)
+
+    ##
     #  \brief Remove the image, its pairs and its markers.
     #
     def remove(self):
