@@ -12,6 +12,15 @@ import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
+HAS_PYQT6 = importlib.util.find_spec("PyQt6") is not None
+HAS_PYQT5 = importlib.util.find_spec("PyQt5") is not None
+
+needs_both = pytest.mark.skipif(
+    not (HAS_PYQT6 and HAS_PYQT5), reason="PyQt6 and PyQt5 are not both installed"
+)
+
+PRINT_API = "from hike.qt import QT_API; print(QT_API)"
+
 BINDINGS = [
     pytest.param(
         api,
@@ -51,12 +60,19 @@ print(QT_API)
 ##
 #  \brief Run a Python snippet in a fresh interpreter with a forced binding.
 #
-# @param api            binding name passed through HIKE_QT_API
+#       KDE_SESSION_VERSION is removed from the environment, so that the
+#       result does not depend on the desktop running the tests.
+#
+# @param api            binding name passed through HIKE_QT_API; an empty
+#                       string lets hike.qt pick the binding
 # @param code           Python source executed with "python -c"
+# @param extra_env      variables added to the environment, or None
 # @return               completed subprocess, with captured text output
 #
-def run_with_binding(api, code):
+def run_with_binding(api, code, extra_env=None):
     env = dict(os.environ, HIKE_QT_API=api, QT_QPA_PLATFORM="offscreen")
+    env.pop("KDE_SESSION_VERSION", None)
+    env.update(extra_env or {})
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(SRC_DIR), env.get("PYTHONPATH")]))
     return subprocess.run(
         [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60
@@ -70,7 +86,7 @@ def run_with_binding(api, code):
 #
 @pytest.mark.parametrize("api", BINDINGS)
 def test_binding_is_selected(api):
-    result = run_with_binding(api, "from hike.qt import QT_API; print(QT_API)")
+    result = run_with_binding(api, PRINT_API)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == api
 
@@ -85,6 +101,36 @@ def test_main_window_starts(api):
     result = run_with_binding(api, SMOKE_SCRIPT)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().splitlines()[-1] == api
+
+
+##
+#  \brief Without a choice, PyQt6 comes first outside Plasma 5.
+#
+@needs_both
+def test_default_binding_is_pyqt6():
+    result = run_with_binding("", PRINT_API)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "pyqt6"
+
+
+##
+#  \brief Without a choice, PyQt5 comes first in a Plasma 5 session.
+#
+@needs_both
+def test_plasma5_prefers_pyqt5():
+    result = run_with_binding("", PRINT_API, {"KDE_SESSION_VERSION": "5"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "pyqt5"
+
+
+##
+#  \brief An explicit choice wins over the Plasma 5 preference.
+#
+@needs_both
+def test_explicit_choice_wins_in_plasma5():
+    result = run_with_binding("pyqt6", PRINT_API, {"KDE_SESSION_VERSION": "5"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "pyqt6"
 
 
 ##

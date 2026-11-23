@@ -26,7 +26,8 @@ def build_parser():
     parser.add_argument(
         "--qt-api",
         choices=("pyqt6", "pyqt5"),
-        help="force the Qt binding (default: PyQt6, then PyQt5)",
+        help="force the Qt binding (default: PyQt5 first in a Plasma 5 session, "
+        "PyQt6 first elsewhere)",
     )
     return parser
 

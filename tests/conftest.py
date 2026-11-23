@@ -2,6 +2,8 @@
 #
 # Tests run without a display (offscreen platform). The Qt binding under test
 # follows HIKE_QT_API, and pytest-qt is told to use the same binding.
+# Without HIKE_QT_API, KDE_SESSION_VERSION is removed: hike.qt then picks
+# PyQt6 first, like pytest-qt, whatever the desktop running the tests.
 
 import os
 import sys
@@ -12,6 +14,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _API = os.environ.get("HIKE_QT_API", "").strip().lower()
 if _API:
     os.environ.setdefault("PYTEST_QT_API", _API)
+else:
+    os.environ.pop("KDE_SESSION_VERSION", None)
 
 # Run from the source tree without installing the package.
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"

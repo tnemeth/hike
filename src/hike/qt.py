@@ -1,8 +1,13 @@
-# Qt compatibility layer: PyQt6 first, PyQt5 as a fallback.
+# Qt compatibility layer: PyQt6 or PyQt5.
 #
 # Every module of the application imports Qt through this module only.
 # The binding can be forced with the HIKE_QT_API environment variable
 # ("pyqt6" or "pyqt5"); it must be set before the first import.
+#
+# Without a forced binding, PyQt6 is tried first and PyQt5 second, except in
+# a Plasma 5 session (KDE_SESSION_VERSION=5): Plasma 5 brings its theme
+# (Breeze style, palette, fonts) to Qt 5 applications only, so PyQt5 is
+# tried first there.
 #
 # Code is written with fully scoped enums (e.g. Qt.AlignmentFlag.AlignLeft),
 # which both bindings accept.
@@ -14,27 +19,33 @@ _REQUESTED_API = os.environ.get("HIKE_QT_API", "").strip().lower()
 if _REQUESTED_API not in ("", "pyqt6", "pyqt5"):
     raise ImportError(f"Unsupported HIKE_QT_API value: {_REQUESTED_API!r}")
 
+if _REQUESTED_API:
+    _API_ORDER = (_REQUESTED_API,)
+elif os.environ.get("KDE_SESSION_VERSION") == "5":
+    _API_ORDER = ("pyqt5", "pyqt6")
+else:
+    _API_ORDER = ("pyqt6", "pyqt5")
+
 QT_API = ""
 
-if _REQUESTED_API in ("", "pyqt6"):
+for _api in _API_ORDER:
     try:
-        from PyQt6 import QtCore, QtGui, QtWidgets
-        from PyQt6.QtCore import pyqtSignal as Signal
-        from PyQt6.QtCore import pyqtSlot as Slot
-        from PyQt6.QtGui import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
-
-        QT_API = "pyqt6"
+        if _api == "pyqt6":
+            from PyQt6 import QtCore, QtGui, QtWidgets
+            from PyQt6.QtCore import pyqtSignal as Signal
+            from PyQt6.QtCore import pyqtSlot as Slot
+            from PyQt6.QtGui import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
+        else:
+            from PyQt5 import QtCore, QtGui, QtWidgets
+            from PyQt5.QtCore import pyqtSignal as Signal
+            from PyQt5.QtCore import pyqtSlot as Slot
+            from PyQt5.QtWidgets import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
     except ImportError:
-        if _REQUESTED_API == "pyqt6":
+        if _api == _API_ORDER[-1]:
             raise
-
-if not QT_API:
-    from PyQt5 import QtCore, QtGui, QtWidgets
-    from PyQt5.QtCore import pyqtSignal as Signal
-    from PyQt5.QtCore import pyqtSlot as Slot
-    from PyQt5.QtWidgets import QAction, QActionGroup, QShortcut, QUndoCommand, QUndoStack
-
-    QT_API = "pyqt5"
+    else:
+        QT_API = _api
+        break
 
 QT_VERSION = QtCore.QT_VERSION_STR
 BINDING_VERSION = QtCore.PYQT_VERSION_STR
