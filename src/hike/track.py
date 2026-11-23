@@ -108,7 +108,8 @@ class Track:
         self._points = []
         self._segments = []
         self._listeners = []
-        ## Mode of the segments added by append(): STRAIGHT or ROUTED.
+        ## Mode of the segments built by append(), insert(), move() and
+        #  remove(): STRAIGHT or ROUTED ("Follow paths" action).
         self.default_mode = STRAIGHT
 
     # ----------------------------------------------------------------- state
@@ -228,7 +229,8 @@ class Track:
     ##
     #  \brief Insert a waypoint, splitting a segment (F15).
     #
-    #       Both new segments keep the mode of the split segment.
+    #       Both new segments take the current default mode, so a waypoint
+    #       inserted with "Follow paths" off forces the track through it.
     #
     # @param index          index of the new waypoint, [1, len(track) - 1]
     # @param point          (lat, lon), degrees
@@ -237,15 +239,15 @@ class Track:
         if not 1 <= index < len(self._points):
             raise IndexError(f"cannot insert a waypoint at index {index}")
         point = _as_point(point)
-        mode = self._segments[index - 1].mode
-        before = self._make_segment(self._points[index - 1], point, mode)
-        after = self._make_segment(point, self._points[index], mode)
+        before = self._make_segment(self._points[index - 1], point, self.default_mode)
+        after = self._make_segment(point, self._points[index], self.default_mode)
         self._segments[index - 1 : index] = [before, after]
         self._points.insert(index, point)
         self._notify()
 
     ##
-    #  \brief Move a waypoint; its segments are recomputed (F16).
+    #  \brief Move a waypoint; its segments are recomputed (F16), with the
+    #         current default mode.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     # @param point          new position (lat, lon), degrees
@@ -262,8 +264,7 @@ class Track:
     ##
     #  \brief Delete a waypoint; its two segments are merged (F17).
     #
-    #       The merged segment keeps the mode of the segment before the
-    #       removed waypoint.
+    #       The merged segment takes the current default mode.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     #
@@ -275,8 +276,9 @@ class Track:
         elif index > len(self._segments) - 1:
             del self._segments[-1]
         else:
-            mode = self._segments[index - 1].mode
-            merged = self._make_segment(self._points[index - 1], self._points[index], mode)
+            merged = self._make_segment(
+                self._points[index - 1], self._points[index], self.default_mode
+            )
             self._segments[index - 1 : index + 1] = [merged]
         self._notify()
 
@@ -429,14 +431,14 @@ class Track:
         return Segment((a, b), mode, PENDING if mode == ROUTED else OK)
 
     ##
-    #  \brief Recompute one segment from its waypoints, keeping its mode.
+    #  \brief Recompute one segment from its waypoints, with the current
+    #         default mode.
     #
     # @param index          segment index, [0, len(segments) - 1]
     #
     def _rebuild(self, index):
-        mode = self._segments[index].mode
         self._segments[index] = self._make_segment(
-            self._points[index], self._points[index + 1], mode
+            self._points[index], self._points[index + 1], self.default_mode
         )
 
     ##

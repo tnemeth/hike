@@ -118,13 +118,25 @@ def test_remove():
 
 
 ##
-#  \brief The merged segment keeps the mode of the segment before.
+#  \brief Segments rebuilt by an edit take the current default mode, so
+#         "Follow paths" off forces straight lines through the edited
+#         waypoints.
 #
-def test_remove_keeps_mode():
+def test_edits_use_default_mode():
     track = make_track(A, B, C)
-    track._segments[0] = Segment((A, B), "routed")
+    track._segments[0] = Segment((A, B), ROUTED)
     track.remove(1)
-    assert track.segments()[0].mode == "routed"
+    assert track.segments()[0].mode == STRAIGHT
+
+    track.default_mode = ROUTED
+    track.insert(1, B)
+    assert [segment.mode for segment in track.segments()] == [ROUTED, ROUTED]
+
+    track.default_mode = STRAIGHT
+    track.move(1, D)
+    assert [segment.mode for segment in track.segments()] == [STRAIGHT, STRAIGHT]
+    track.insert(1, B)
+    assert [segment.mode for segment in track.segments()] == [STRAIGHT] * 3
 
 
 ##
