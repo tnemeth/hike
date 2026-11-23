@@ -37,8 +37,7 @@ def test_track_points():
 
 
 ##
-#  \brief The GPX document is valid 1.1, with one track following the
-#         segments, and no wpt by default.
+#  \brief The GPX document is valid 1.1, with one track and no wpt by default.
 #
 def test_gpx_track():
     text = track_to_gpx(bent_track(), "Mont Aiguille")

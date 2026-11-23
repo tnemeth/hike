@@ -80,9 +80,10 @@ def build_work(window, image_file):
 
 
 ##
-#  \brief Without project, work marks the window modified; "Save project
-#         as" creates the folder, copies the image, moves the tiles and
-#         names the window.
+#  \brief "Save project as" creates the project folder and names the window.
+#
+#       Without a project, work already marks the window modified. Saving
+#       creates the folder, copies the image and moves the tiles.
 #
 # @param make_window    window factory
 # @param image_file     path of the test image
@@ -136,8 +137,7 @@ def test_save_refuses_non_empty_folder(make_window, tmp_path, monkeypatch):
 
 
 ##
-#  \brief A saved project reopens in another window in the same state, on
-#         its start position.
+#  \brief A saved project reopens in another window in the same state and start position.
 #
 # @param make_window    window factory
 # @param image_file     path of the test image
@@ -165,8 +165,10 @@ def test_reopen_project(make_window, image_file, tmp_path):
 
 
 ##
-#  \brief With a project open, the start position belongs to the project
-#         (D15) and is saved with it; the settings keep their own.
+#  \brief With a project open, the start position belongs to the project (D15).
+#
+#       It is saved with the project. The settings keep their own start
+#       position.
 #
 # @param make_window    window factory
 # @param tmp_path       pytest temporary directory
@@ -204,8 +206,7 @@ def test_modified_follows_undo(make_window, tmp_path):
 
 
 ##
-#  \brief Closing the project empties the window and goes back to the
-#         scratch cache.
+#  \brief Closing the project empties the window and goes back to the scratch cache.
 #
 # @param make_window    window factory
 # @param image_file     path of the test image
@@ -226,8 +227,9 @@ def test_close_project(make_window, image_file, tmp_path):
 
 
 ##
-#  \brief Unsaved changes: "Cancel" keeps the work, "Save" saves it first,
-#         "Discard" drops it.
+#  \brief The unsaved-changes prompt honours "Cancel", "Save" and "Discard".
+#
+#       "Cancel" keeps the work, "Save" saves it first and "Discard" drops it.
 #
 # @param make_window    window factory
 # @param tmp_path       pytest temporary directory
@@ -275,8 +277,9 @@ def test_open_damaged_project(make_window, tmp_path, monkeypatch):
 
 
 ##
-#  \brief The GPX export writes the track, with waypoints on request; the
-#         action needs two waypoints.
+#  \brief The GPX export writes the track, with waypoints on request.
+#
+#       The export action needs two waypoints.
 #
 # @param make_window    window factory
 # @param tmp_path       pytest temporary directory
@@ -301,8 +304,9 @@ def test_export_gpx(make_window, tmp_path, monkeypatch):
 
 
 ##
-#  \brief Calibration points never become track waypoints, even when
-#         entered in "Draw track" mode, and never reach the GPX file.
+#  \brief Calibration points never become track waypoints nor reach the GPX file.
+#
+#       This holds even when the points are entered in "Draw track" mode.
 #
 # @param make_window    window factory
 # @param image_file     path of the test image

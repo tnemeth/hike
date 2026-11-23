@@ -83,9 +83,9 @@ def to_world(view, x, y):
 
 
 ##
-#  \brief Provide a map view with a merged 400×300 image, in "advanced"
-#         mode, and the editor hooked to the view.
+#  \brief Provide a map view with a merged 400×300 image and its editor.
 #
+#       The image is in "advanced" mode and the editor is hooked to the view.
 #       The 800×600 view is centred on (45, 5) at zoom 14. Two pairs put
 #       the image corners at viewport pixels (80, 60) and (720, 540).
 #

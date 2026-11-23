@@ -123,8 +123,10 @@ def test_two_pairs_calibrate(calibrated):
 
 
 ##
-#  \brief Three pairs give an affine fit; removing pairs goes back to
-#         fewer and drops the transform below two.
+#  \brief Three pairs give an affine fit.
+#
+#       Removing pairs falls back to a fit on fewer pairs, and drops the
+#       transform below two.
 #
 # @param underlay       loaded underlay
 #
@@ -159,8 +161,9 @@ def test_pending_point(underlay):
 
 
 ##
-#  \brief start_pair_at() starts a pair at once (Ctrl + click shortcut),
-#         or replaces the image point of an entry in progress.
+#  \brief start_pair_at() starts a pair at once (Ctrl + click shortcut).
+#
+#       During an entry in progress, it replaces the image point instead.
 #
 # @param underlay       loaded underlay
 #
@@ -189,8 +192,9 @@ def test_click_outside_image(underlay):
 
 
 ##
-#  \brief Clicks are ignored outside a pair entry; a map click before the
-#         image click is used but enters nothing.
+#  \brief Clicks are ignored outside a pair entry.
+#
+#       A map click before the image click is used but enters nothing.
 #
 # @param underlay       loaded underlay
 #
@@ -207,8 +211,7 @@ def test_clicks_need_an_entry(underlay):
 
 
 ##
-#  \brief The preview needs two pairs, shows the image on the map and
-#         stops when the pairs drop below two.
+#  \brief The preview needs two pairs, shows the image on the map and stops below two pairs.
 #
 # @param calibrated     calibrated underlay
 #
@@ -235,8 +238,9 @@ def test_modes_need_calibration(underlay):
 
 
 ##
-#  \brief Merging shows the image, freezes the pairs and cancels a pair
-#         entry; unmerging keeps the pairs.
+#  \brief Merging shows the image, freezes the pairs and cancels a pair entry.
+#
+#       Unmerging keeps the pairs.
 #
 # @param calibrated     calibrated underlay
 #
@@ -258,8 +262,7 @@ def test_merge(calibrated):
 
 
 ##
-#  \brief The image is drawn above the tiles by default, or below them,
-#         and can be hidden.
+#  \brief The image is drawn above the tiles by default, or below them, and can be hidden.
 #
 # @param calibrated     calibrated underlay
 #
@@ -279,8 +282,9 @@ def test_stacking_and_visibility(calibrated):
 
 
 ##
-#  \brief Manual retouches only apply when merged in "advanced" mode;
-#         they keep the pairs, and changing the pairs drops them.
+#  \brief Manual retouches only apply when merged in "advanced" mode.
+#
+#       They keep the pairs. Changing the pairs drops them.
 #
 # @param calibrated     calibrated underlay
 #
@@ -345,8 +349,10 @@ def test_corners_and_contains(calibrated):
 
 
 ##
-#  \brief Map markers: pair map points in edit mode, image points too with
-#         the preview, none when merged.
+#  \brief The map markers depend on the image mode.
+#
+#       Edit mode shows the map points of the pairs. The preview adds the
+#       image points. Merged mode shows none.
 #
 # @param calibrated     calibrated underlay
 #
@@ -373,8 +379,9 @@ def test_remove(calibrated):
 
 
 ##
-#  \brief restore() keeps a saved (retouched) transform and the mode; with
-#         no transform, it fits one from the pairs.
+#  \brief restore() keeps a saved (retouched) transform and the mode.
+#
+#       With no saved transform, it fits one from the pairs.
 #
 # @param underlay       loaded underlay
 # @param image_file     path of the test image

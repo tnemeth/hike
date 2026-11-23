@@ -101,8 +101,7 @@ def test_fit(setup):
 
 
 ##
-#  \brief During a pair entry, the cursor is a cross and a click reports
-#         the image pixel.
+#  \brief During a pair entry, the cursor is a cross and a click reports the image pixel.
 #
 # @param qtbot          pytest-qt helper
 # @param setup          view and underlay

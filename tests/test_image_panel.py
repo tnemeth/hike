@@ -61,8 +61,7 @@ def calibrate(window):
 
 
 ##
-#  \brief Without image, the image controls are disabled and the image
-#         view is hidden.
+#  \brief Without image, the image controls are disabled and the image view hidden.
 #
 # @param window         main window under test
 #
@@ -96,8 +95,7 @@ def test_load_image(window, image_file):
 
 
 ##
-#  \brief The image view fits the image once shown, although the image is
-#         loaded while the view is still hidden.
+#  \brief The image view fits the image once shown, even if loaded while hidden.
 #
 # @param window         main window under test
 # @param image_file     test image (400×300)
@@ -112,8 +110,9 @@ def test_image_view_fits_after_load(window, image_file):
 
 
 ##
-#  \brief "Add pair", a click on the image view then one on the map enter
-#         a pair; Esc cancels a pair entry.
+#  \brief A pair is entered by a click on the image view, then one on the map.
+#
+#       The entry starts with "Add pair". Esc cancels a pair entry.
 #
 # @param qtbot          pytest-qt helper
 # @param window         main window under test
@@ -158,8 +157,9 @@ def test_ctrl_click_starts_pair(window, image_file):
 
 
 ##
-#  \brief Preview: image on the map, image view kept, top layer half
-#         transparent; it stops when the pairs drop below two.
+#  \brief The preview shows the image on the map and stops below two pairs.
+#
+#       The image view stays visible and the top layer is half transparent.
 #
 # @param window         main window under test
 # @param image_file     test image
@@ -181,8 +181,9 @@ def test_preview(window, image_file):
 
 
 ##
-#  \brief Merge: image on the map, image view hidden, pairs frozen; a new
-#         press goes back to editing.
+#  \brief Merging shows the image on the map, hides the image view and freezes the pairs.
+#
+#       A new press goes back to editing.
 #
 # @param window         main window under test
 # @param image_file     test image
@@ -205,8 +206,10 @@ def test_merge(window, image_file):
 
 
 ##
-#  \brief The opacity slider acts on the top layer: the image by default
-#         (drawn above the map), the map when the image is below it.
+#  \brief The opacity slider acts on the top layer.
+#
+#       This is the image by default, drawn above the map. It is the map when
+#       the image is below it.
 #
 # @param window         main window under test
 # @param image_file     test image
@@ -227,8 +230,9 @@ def test_opacity_on_top_layer(window, image_file):
 
 
 ##
-#  \brief "Advanced" mode: fields shown, usable once merged; fields and
-#         Ctrl / Shift + wheel retouch the image.
+#  \brief "Advanced" mode shows the retouch fields, usable once merged.
+#
+#       Both the fields and Ctrl / Shift + wheel retouch the image.
 #
 # @param window         main window under test
 # @param image_file     test image

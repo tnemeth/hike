@@ -51,8 +51,7 @@ def window(qtbot, tile_loader, settings):
 
 
 ##
-#  \brief Without a project, the window title is the application name,
-#         with the placeholder of the "modified" mark.
+#  \brief Without a project, the title is the app name with the "modified" placeholder.
 #
 # @param window         main window under test
 #
@@ -62,8 +61,7 @@ def test_window_title(window):
 
 
 ##
-#  \brief The menu bar holds the File, Edit, View and Help menus, in this
-#         order.
+#  \brief The menu bar holds the File, Edit, View and Help menus, in this order.
 #
 # @param window         main window under test
 #
@@ -73,8 +71,7 @@ def test_menus_exist(window):
 
 
 ##
-#  \brief The status bar tells how to start drawing and shows the zoom
-#         level after start-up.
+#  \brief The status bar shows the drawing help and the zoom level after start-up.
 #
 # @param window         main window under test
 #
@@ -84,8 +81,7 @@ def test_status_bar(window):
 
 
 ##
-#  \brief In "Draw track" mode, the status bar keeps the drawing help and
-#         the map shows a cross cursor.
+#  \brief In "Draw track" mode, the status bar keeps the drawing help and the cursor is a cross.
 #
 # @param window         main window under test
 #

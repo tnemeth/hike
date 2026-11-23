@@ -118,9 +118,10 @@ def test_remove():
 
 
 ##
-#  \brief Segments rebuilt by an edit take the current default mode, so
-#         "Follow paths" off forces straight lines through the edited
-#         waypoints.
+#  \brief Segments rebuilt by an edit take the current default mode.
+#
+#       So with "Follow paths" off, the edited waypoints are joined by
+#       straight lines.
 #
 def test_edits_use_default_mode():
     track = make_track(A, B, C)
@@ -222,8 +223,9 @@ def test_nearest_segment():
 
 
 ##
-#  \brief load() replaces the track, keeps matching segments and
-#         rebuilds inconsistent ones as straight lines.
+#  \brief load() replaces the track and rebuilds inconsistent segments as straight lines.
+#
+#       Matching segments are kept.
 #
 def test_load():
     track = Track()
@@ -246,8 +248,9 @@ def test_load():
 
 
 ##
-#  \brief Routed segments wait for their route; changes put them back in
-#         the queue, straight ones never wait.
+#  \brief Routed segments wait for their route; straight ones never wait.
+#
+#       Changes put routed segments back in the queue.
 #
 def test_routed_segments_wait():
     track = make_track(A, B)
@@ -268,8 +271,7 @@ def test_routed_segments_wait():
 
 
 ##
-#  \brief A missing route leaves a failed straight line; retry_failed()
-#         queues it again.
+#  \brief A missing route leaves a failed straight line, which retry_failed() queues again.
 #
 def test_failed_route_and_retry():
     track = Track()

@@ -180,8 +180,7 @@ def test_layer_items(qapp):
 
 
 ##
-#  \brief Segment lines follow their status: solid, dotted grey while
-#         pending, dashed red after a failure.
+#  \brief Segment lines follow their status: solid, dotted grey if pending, dashed red if failed.
 #
 # @param qapp           QApplication fixture from pytest-qt
 #
@@ -288,8 +287,9 @@ def test_drag_moves_point(drawn):
 
 
 ##
-#  \brief Dragging the track inserts a waypoint and moves it, as one
-#         undoable step (F15); the map does not pan.
+#  \brief Dragging the track inserts and moves a waypoint as one undoable step (F15).
+#
+#       The map does not pan during the drag.
 #
 # @param drawn          window with three waypoints
 #
@@ -360,8 +360,9 @@ def test_right_click_deletes(drawn):
 
 
 ##
-#  \brief A right click on a segment offers its mode (F23); the change can
-#         be undone, and a dismissed menu changes nothing.
+#  \brief A right click on a segment offers to change its mode (F23).
+#
+#       The change can be undone. A dismissed menu changes nothing.
 #
 # @param drawn          window with three waypoints
 # @param monkeypatch    pytest monkeypatch fixture

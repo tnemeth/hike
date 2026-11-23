@@ -21,8 +21,9 @@ ROUTE_1_3 = (N1, N4, (45.002, 5.002), N6, N3)
 
 
 ##
-#  \brief Fake Overpass download: the sample for its cell, nothing
-#         elsewhere. Records the cells asked.
+#  \brief Fake Overpass download: the sample for its cell, nothing elsewhere.
+#
+#       It records the cells asked.
 #
 class FakeOverpass:
     ##
@@ -68,8 +69,7 @@ def router(qapp, tmp_path):
 
 
 ##
-#  \brief A route is computed in the background, cached in memory, and
-#         its cells on disk.
+#  \brief A route is computed in the background, cached in memory and its cells on disk.
 #
 # @param qtbot          pytest-qt helper
 # @param router         router and fake service
@@ -135,8 +135,9 @@ def test_router_skips_unwanted(qtbot, router):
 
 
 ##
-#  \brief The controller routes the pending segments, reuses the cache at
-#         once, and marks unroutable segments failed (F20, F22).
+#  \brief The controller routes pending segments and marks unroutable ones failed (F20, F22).
+#
+#       It reuses the cache at once.
 #
 # @param qtbot          pytest-qt helper
 # @param router         router and fake service

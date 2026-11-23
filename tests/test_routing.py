@@ -62,8 +62,7 @@ def test_cells():
 
 
 ##
-#  \brief Close waypoints need few cells, with a margin; distant ones are
-#         refused.
+#  \brief Close waypoints need few cells, with a margin; distant ones are refused.
 #
 def test_cells_for():
     cells = routing.cells_for((45.02, 5.02), (45.03, 5.03))
@@ -76,8 +75,7 @@ def test_cells_for():
 
 
 ##
-#  \brief The query asks the walkable highways of the cell, with their
-#         nodes.
+#  \brief The query asks for the walkable highways of the cell, with their nodes.
 #
 def test_overpass_query():
     query = routing.overpass_query((45.0, 5.0, 45.05, 5.05))
@@ -88,8 +86,7 @@ def test_overpass_query():
 
 
 ##
-#  \brief Major roads, ways forbidden on foot and private ways are not
-#         walkable.
+#  \brief Major roads, ways forbidden on foot and private ways are not walkable.
 #
 def test_is_walkable():
     assert routing.is_walkable({"highway": "path"})
@@ -117,8 +114,7 @@ def test_build_graph(graph):
 
 
 ##
-#  \brief The route goes round the forbidden roads, and keeps the
-#         waypoints at both ends (F20, F21).
+#  \brief The route avoids forbidden roads and keeps the waypoints at both ends (F20, F21).
 #
 # @param graph          graph of the sample
 #
@@ -132,8 +128,7 @@ def test_route(graph):
 
 
 ##
-#  \brief A waypoint between two nodes snaps onto the way itself, not onto
-#         the nearest node (F21, D17).
+#  \brief A waypoint between two nodes snaps onto the way, not the nearest node (F21, D17).
 #
 # @param graph          graph of the sample
 #
@@ -146,8 +141,9 @@ def test_route_snaps_onto_way(graph):
 
 
 ##
-#  \brief A waypoint inserted on a route splits it without going back and
-#         forth: both halves put end to end give the whole route.
+#  \brief A waypoint inserted on a route splits it without going back and forth.
+#
+#       Both halves put end to end give the whole route.
 #
 # @param graph          graph of the sample
 #
@@ -206,8 +202,7 @@ def gap_sample():
 
 
 ##
-#  \brief A path end close to another way is bridged to it, with a
-#         penalty; a farther one is not (D17).
+#  \brief A path end close to another way is bridged with a penalty; a farther one is not (D17).
 #
 def test_bridge_gaps():
     graph = routing.build_graph([gap_sample()])
@@ -230,8 +225,7 @@ def test_bridge_gaps():
 
 
 ##
-#  \brief Waypoints near a way with distant nodes, both on the same edge,
-#         follow the way without reaching its nodes.
+#  \brief Waypoints on the same long edge follow the way without reaching its nodes.
 #
 def test_route_on_one_long_edge():
     graph = routing.build_graph([gap_sample()])
@@ -276,8 +270,7 @@ def test_compute_route(sample):
 
 
 ##
-#  \brief The disk cache stores the answers per cell and ignores broken
-#         files.
+#  \brief The disk cache stores the answers per cell and ignores broken files.
 #
 # @param tmp_path       pytest temporary directory
 #
@@ -324,8 +317,9 @@ class FakeSession:
 
 
 ##
-#  \brief fetch_cell() sends the query of the cell and returns the JSON
-#         text; busy servers and invalid answers raise OverpassError.
+#  \brief fetch_cell() sends the query of the cell and returns the JSON text.
+#
+#       Busy servers and invalid answers raise OverpassError.
 #
 def test_fetch_cell():
     session = FakeSession(text=SAMPLE.read_text(encoding="utf-8"))

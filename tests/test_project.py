@@ -91,8 +91,7 @@ def test_empty_project(tmp_path):
 
 
 ##
-#  \brief Missing, invalid, foreign, too recent or damaged files are
-#         refused with ProjectError.
+#  \brief Missing, invalid, foreign, too recent or damaged files raise ProjectError.
 #
 # @param tmp_path       pytest temporary directory
 #
@@ -149,8 +148,7 @@ def test_usable_new_folder(tmp_path):
 
 
 ##
-#  \brief The image is copied as image.<ext>; another copy replaces the
-#         older one.
+#  \brief The image is copied as image.<ext>, replacing any older copy.
 #
 # @param tmp_path       pytest temporary directory
 #
@@ -175,8 +173,9 @@ def test_copy_image(tmp_path):
 
 
 ##
-#  \brief Moving a cache merges it into the target and empties the source;
-#         files already in the target are kept.
+#  \brief Moving a cache merges it into the target and empties the source.
+#
+#       Files already in the target are kept.
 #
 # @param tmp_path       pytest temporary directory
 #
