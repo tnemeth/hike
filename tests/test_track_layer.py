@@ -176,7 +176,7 @@ def test_layer_items(qapp):
     assert discs[-1].brush().color() == QtGui.QColor(END_COLOR)
     assert len(layer.line_items()) == 2
     track.clear()
-    assert scene.items() == []
+    assert scene.items() == [layer.marker]
 
 
 ##

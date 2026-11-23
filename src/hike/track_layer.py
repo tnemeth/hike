@@ -12,6 +12,7 @@ Qt = QtCore.Qt
 # Stacking order: above the map tiles, below the calibration markers.
 Z_TRACK_LINE = 5.0
 Z_TRACK_POINTS = 6.0
+Z_MARKER = 7.0
 LINE_COLOR = "#e6550d"
 LINE_WIDTH = 3
 # Segment waiting for its route: dotted grey. No route found: dashed red.
@@ -23,6 +24,9 @@ START_COLOR = "#2ca02c"
 END_COLOR = "#d62728"
 MIDDLE_COLOR = "#ffffff"
 OUTLINE_COLOR = "#333333"
+# Position marker shown while the elevation profile is hovered, screen pixels.
+MARKER_RADIUS = 6
+MARKER_WIDTH = 3
 # Distance (screen pixels) within which a click hits a waypoint or segment.
 PICK_TOLERANCE = 8
 
@@ -96,8 +100,30 @@ class TrackLayer(QtCore.QObject):
         self._track = track
         self._scene = scene
         self._items = []
+        ## Position marker (QGraphicsEllipseItem), hidden until show_marker().
+        self.marker = _make_marker()
+        self.marker.hide()
+        scene.addItem(self.marker)
         track.subscribe(self.refresh)
         self.refresh()
+
+    ##
+    #  \brief Show the position marker at a place of the track.
+    #
+    #       Used while the mouse hovers the elevation profile.
+    #
+    # @param lat            latitude, degrees
+    # @param lon            longitude, degrees
+    #
+    def show_marker(self, lat, lon):
+        self.marker.setPos(*geo.latlon_to_world(lat, lon))
+        self.marker.show()
+
+    ##
+    #  \brief Hide the position marker.
+    #
+    def hide_marker(self):
+        self.marker.hide()
 
     ##
     #  \brief Return the waypoint discs, in track order.
@@ -210,6 +236,27 @@ def _make_disc(color, world_point):
     item.setZValue(Z_TRACK_POINTS)
     item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
     item.setPos(*world_point)
+    return item
+
+
+##
+#  \brief Create the position marker: a white disc with a thick track-coloured ring.
+#
+#       Like the waypoint discs, it keeps its screen size at any zoom. It is
+#       drawn above the waypoints.
+#
+# @return               QGraphicsEllipseItem, not yet in a scene
+#
+def _make_marker():
+    r = MARKER_RADIUS
+    item = QtWidgets.QGraphicsEllipseItem(-r, -r, 2 * r, 2 * r)
+    item.setBrush(QtGui.QColor(MIDDLE_COLOR))
+    pen = QtGui.QPen(QtGui.QColor(LINE_COLOR))
+    pen.setWidth(MARKER_WIDTH)
+    pen.setCosmetic(True)
+    item.setPen(pen)
+    item.setZValue(Z_MARKER)
+    item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
     return item
 
 

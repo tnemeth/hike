@@ -3,15 +3,17 @@
 import tempfile
 from pathlib import Path
 
-from hike import __version__, geo, messages
+from hike import __version__, elevation, geo, messages
 from hike import project as project_io
 from hike.dialogs import GoToDialog, GpxFileDialog
 from hike.geocoder import PlaceSearch
-from hike.gpx_export import track_to_gpx
+from hike.gpx_export import track_points, track_to_gpx
 from hike.image_editor import ImageEditor
 from hike.image_panel import ImagePanel
 from hike.image_view import ImageView
 from hike.map_view import MapView
+from hike.profile_view import ProfileView
+from hike.profiler import ProfileController
 from hike.qt import (
     BINDING_VERSION,
     QT_API,
@@ -69,10 +71,19 @@ class MainWindow(QtWidgets.QMainWindow):
     # @param router         Router to use; None creates one downloading
     #                       Overpass data into a temporary cache, used like
     #                       the tile cache
+    # @param elevation_loader TileLoader of the elevation tiles; None creates
+    #                       one downloading Terrarium tiles into a temporary
+    #                       cache, used like the tile cache
     # @param parent         parent widget, or None for a top-level window
     #
     def __init__(
-        self, tile_loader=None, place_search=None, settings=None, router=None, parent=None
+        self,
+        tile_loader=None,
+        place_search=None,
+        settings=None,
+        router=None,
+        elevation_loader=None,
+        parent=None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Hike[*]")
@@ -89,6 +100,14 @@ class MainWindow(QtWidgets.QMainWindow):
             router = Router(OverpassCache(self._temp_dir("hike-overpass-")), parent=self)
         self.router = router
         self._scratch_overpass = router.cache
+        if elevation_loader is None:
+            elevation_loader = TileLoader(
+                TileCache(self._temp_dir("hike-elevation-")),
+                fetch=lambda zoom, x, y: elevation.fetch_terrarium_tile(zoom, x, y),
+                parent=self,
+            )
+        self.elevation_loader = elevation_loader
+        self._scratch_elevation = elevation_loader.cache
         ## Folder of the open project (Path), or None.
         self.project_dir = None
         self._project_start = None
@@ -121,6 +140,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.track_layer = TrackLayer(self.track, self.map_view.scene(), self)
         self.track_editor = TrackEditor(self.track, self.undo_stack, self.map_view, self)
         self.route_controller = RouteController(self.track, self.router, self)
+        self.profile_controller = ProfileController(self.track, self.elevation_loader, self)
+        self.profile_view = ProfileView(self)
+        self.profile_controller.profile_changed.connect(self.profile_view.set_profile)
+        self.profile_controller.state_changed.connect(self.profile_view.set_state)
+        self.profile_view.set_state(self.profile_controller.state)
+        self.profile_view.hovered.connect(self.track_layer.show_marker)
+        self.profile_view.left.connect(self.track_layer.hide_marker)
+        self.profile_dock = QtWidgets.QDockWidget(self.tr("Profile"), self)
+        self.profile_dock.setObjectName("profile_dock")
+        self.profile_dock.setWidget(self.profile_view)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, self.profile_dock)
         self.map_view.clicked.connect(self._on_map_clicked)
         self.map_view.right_clicked.connect(self.track_editor.right_click)
         self.map_view.press_handler = self._on_map_pressed
@@ -287,6 +317,7 @@ class MainWindow(QtWidgets.QMainWindow):
         view_menu.addAction(self.show_image_action)
         view_menu.addAction(self.remove_image_action)
         view_menu.addAction(self.image_panel.toggleViewAction())
+        view_menu.addAction(self.profile_dock.toggleViewAction())
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         help_menu.addAction(self.about_action)
@@ -340,8 +371,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Create the status bar and connect the signals that feed it.
     #
     #       It shows the drawing hint, the routing progress, the track length,
-    #       the cursor coordinates and the zoom level. Underlay hints and
-    #       routing failures appear as temporary messages.
+    #       the climb, the cursor coordinates and the zoom level. Underlay
+    #       hints, routing and elevation failures appear as temporary messages.
     #
     def _create_status_bar(self):
         self.hint_label = QtWidgets.QLabel(self)
@@ -349,10 +380,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_draw_hint(self.draw_action.isChecked())
         self.routing_label = QtWidgets.QLabel(self)
         self.length_label = QtWidgets.QLabel(self)
+        self.elevation_label = QtWidgets.QLabel(self)
         self.zoom_label = QtWidgets.QLabel(self)
         self.cursor_label = QtWidgets.QLabel(self)
         self.statusBar().addPermanentWidget(self.routing_label)
         self.statusBar().addPermanentWidget(self.length_label)
+        self.statusBar().addPermanentWidget(self.elevation_label)
         self.statusBar().addPermanentWidget(self.cursor_label)
         self.statusBar().addPermanentWidget(self.zoom_label)
         self.map_view.zoom_changed.connect(self._show_zoom)
@@ -362,6 +395,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.route_controller.pending_changed.connect(self._show_routing)
         self.route_controller.message.connect(self._show_routing_failure)
         self._show_routing(len(self.track.pending_routes()))
+        self.profile_controller.profile_changed.connect(self._show_elevation)
+        self.profile_controller.message.connect(self._show_elevation_failure)
+        self._show_elevation(self.profile_controller.profile)
 
     # -------------------------------------------------------------- actions
 
@@ -598,13 +634,20 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Build the text of the "About" dialog.
     #
-    #       It also credits the OpenStreetMap contributors for the map data.
+    #       It also credits the OpenStreetMap contributors for the map data and
+    #       the sources of the elevation data.
     #
     # @return              application, Qt and binding versions
     #
     def about_text(self):
-        return self.tr("Hike {0}\nQt {1}, {2} {3}\nMap data © OpenStreetMap contributors").format(
-            __version__, QT_VERSION, QT_API, BINDING_VERSION
+        return (
+            self.tr("Hike {0}\nQt {1}, {2} {3}\nMap data © OpenStreetMap contributors").format(
+                __version__, QT_VERSION, QT_API, BINDING_VERSION
+            )
+            + "\n"
+            + self.tr("Elevation data: {0}, from {1}").format(
+                elevation.ATTRIBUTION, elevation.SOURCES
+            )
         )
 
     # -------------------------------------------------------------- project
@@ -721,10 +764,12 @@ class MainWindow(QtWidgets.QMainWindow):
         transfer = project_io.move_cache if self.project_dir is None else project_io.copy_cache
         old_tiles = self.tile_loader.cache.directory
         old_overpass = self.router.cache.directory
+        old_elevation = self.elevation_loader.cache.directory
         self._use_caches(folder)
         try:
             transfer(old_tiles, project_io.tiles_dir(folder))
             transfer(old_overpass, project_io.overpass_dir(folder))
+            transfer(old_elevation, project_io.elevation_dir(folder))
         except OSError as error:
             self.statusBar().showMessage(
                 self.tr("Cached map data not moved into the project: {0}").format(error), 10000
@@ -825,8 +870,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Export the track as a GPX 1.1 file.
     #
-    #       The track is named after the project, if any. A write error shows
-    #       an error dialog; success is reported in the status bar.
+    #       The track is named after the project, if any. Elevations are
+    #       written when every elevation tile is known; otherwise the file has
+    #       none and the status bar says so. A write error shows an error
+    #       dialog; success is reported in the status bar.
     #
     # @param path          GPX file to write
     # @param waypoints      True to add the waypoints as wpt elements
@@ -834,15 +881,24 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def export_gpx(self, path, waypoints=False):
         name = self.project_dir.name if self.project_dir is not None else ""
+        points = track_points(self.track) + self.track.points()
+        known = self.profile_controller.elevations(points) is not None
+        elevations = self.profile_controller.elevations if known else None
         try:
-            Path(path).write_text(track_to_gpx(self.track, name, waypoints), encoding="utf-8")
+            Path(path).write_text(
+                track_to_gpx(self.track, name, waypoints, elevations), encoding="utf-8"
+            )
         except OSError as error:
             self.show_error(
                 self.tr("Export GPX"),
                 self.tr("Cannot write “{0}”: {1}").format(path, error.strerror or error),
             )
             return False
-        self.statusBar().showMessage(self.tr("Track exported: {0}").format(path), 10000)
+        if known:
+            text = self.tr("Track exported: {0}").format(path)
+        else:
+            text = self.tr("Track exported without elevations: {0}").format(path)
+        self.statusBar().showMessage(text, 10000)
         return True
 
     ##
@@ -986,10 +1042,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_panel.show()
 
     ##
-    #  \brief Send the next tile and Overpass downloads to a project or to temporary caches.
+    #  \brief Send the next downloads to a project or to temporary caches.
     #
-    #       With a folder, new caches are made on its tiles and Overpass
-    #       directories. Without one, the temporary caches made at start are
+    #       With a folder, new caches are made on its tiles, Overpass and
+    #       elevation directories. Without one, the temporary caches made at start are
     #       used again. Existing files are not moved.
     #
     # @param folder        project folder, or None without project
@@ -998,9 +1054,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if folder is None:
             self.tile_loader.set_cache(self._scratch_cache)
             self.router.set_cache(self._scratch_overpass)
+            self.profile_controller.set_cache(self._scratch_elevation)
         else:
             self.tile_loader.set_cache(TileCache(project_io.tiles_dir(folder)))
             self.router.set_cache(OverpassCache(project_io.overpass_dir(folder)))
+            self.profile_controller.set_cache(TileCache(project_io.elevation_dir(folder)))
 
     ##
     #  \brief Create a temporary directory removed when the window closes.
@@ -1218,6 +1276,43 @@ class MainWindow(QtWidgets.QMainWindow):
         self.export_gpx_action.setEnabled(len(self.track) >= 2)
 
     ##
+    #  \brief Show the climb, descent and elevation range of the track.
+    #
+    #       The label hides without profile.
+    #
+    # @param profile        elevation.Profile, or None
+    #
+    def _show_elevation(self, profile):
+        if profile is None:
+            self.elevation_label.setText("")
+            self.elevation_label.hide()
+            return
+        locale = QtCore.QLocale()
+
+        def metres(value):
+            return locale.toString(float(round(value)), "f", 0)
+
+        self.elevation_label.setText(
+            self.tr("↑ {0} m ↓ {1} m · {2}–{3} m").format(
+                metres(profile.climb),
+                metres(profile.descent),
+                metres(profile.minimum),
+                metres(profile.maximum),
+            )
+        )
+        self.elevation_label.show()
+
+    ##
+    #  \brief Report elevation data that could not be downloaded.
+    #
+    #       The reason shows in the status bar for ten seconds.
+    #
+    # @param text          error message
+    #
+    def _show_elevation_failure(self, text):
+        self.statusBar().showMessage(self.tr("No elevation data: {0}").format(text), 10000)
+
+    ##
     #  \brief Show a pair entry hint in the status bar.
     #
     #       The hint stays until the underlay sends another one or an empty
@@ -1255,7 +1350,7 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask about unsaved changes, then clean up before the window closes.
     #
-    #       Cancelling keeps the window open. Otherwise the tile loader, place
+    #       Cancelling keeps the window open. Otherwise the tile loaders, place
     #       search and router are shut down and the temporary caches removed.
     #
     # @param event         close event
@@ -1265,6 +1360,7 @@ class MainWindow(QtWidgets.QMainWindow):
             event.ignore()
             return
         self.tile_loader.shutdown()
+        self.elevation_loader.shutdown()
         self.place_search.shutdown()
         self.router.shutdown()
         for directory in self._temp_dirs:

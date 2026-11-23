@@ -248,3 +248,45 @@ def test_about_text(window):
     assert __version__ in text
     assert QT_API in text
     assert "OpenStreetMap" in text
+    assert "Terrain Tiles" in text
+
+
+##
+#  \brief The profile panel sits below the map, with its toggle in the View menu.
+#
+# @param window         main window under test
+#
+def test_profile_dock(window):
+    dock = window.profile_dock
+    assert window.dockWidgetArea(dock) == QtCore.Qt.DockWidgetArea.BottomDockWidgetArea
+    assert dock.widget() is window.profile_view
+    view_menu = window.menuBar().actions()[2].menu()
+    assert dock.toggleViewAction() in view_menu.actions()
+
+
+##
+#  \brief The status bar shows the climb once the profile is ready.
+#
+#       The label is hidden without profile. Hovering the profile shows the
+#       marker on the map.
+#
+# @param qtbot          pytest-qt helper
+# @param tile_loader    loader using the fake tile server
+# @param elevation_loader loader using the fake elevation server
+# @param settings       temporary settings
+#
+def test_elevation_in_status_bar(qtbot, tile_loader, elevation_loader, settings):
+    win = MainWindow(tile_loader=tile_loader, settings=settings, elevation_loader=elevation_loader)
+    qtbot.addWidget(win)
+    assert win.elevation_label.isHidden()
+    win.track.append((45.0, 5.0))
+    win.track.append((45.01, 5.01))
+    qtbot.waitUntil(lambda: win.profile_view.profile is not None, timeout=5000)
+    assert not win.elevation_label.isHidden()
+    assert "↑" in win.elevation_label.text()
+    win.profile_view.hovered.emit(45.005, 5.005)
+    assert win.track_layer.marker.isVisible()
+    win.profile_view.left.emit()
+    assert not win.track_layer.marker.isVisible()
+    win.track.clear()
+    assert win.elevation_label.isHidden()

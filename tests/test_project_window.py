@@ -33,22 +33,31 @@ def image_file(qapp, tmp_path):
 ##
 #  \brief Provide a factory of main windows sharing temporary settings.
 #
-#       Each window has its own scratch tile cache.
+#       Each window has its own scratch tile cache. Elevation tiles come
+#       from the fake elevation server when asked, otherwise downloads fail
+#       as if offline.
 #
 # @param qtbot          pytest-qt helper
 # @param tile_server    fake tile server
+# @param elevation_server fake elevation tile server
 # @param tmp_path       pytest temporary directory
-# @return               callable (name) → MainWindow
+# @return               callable (name, elevation) → MainWindow
 #
 @pytest.fixture
-def make_window(qtbot, tile_server, tmp_path):
+def make_window(qtbot, tile_server, elevation_server, tmp_path):
     settings = QtCore.QSettings(str(tmp_path / "hike.ini"), QtCore.QSettings.Format.IniFormat)
     loaders = []
 
-    def make(name="scratch"):
+    def make(name="scratch", elevation=False):
         loader = TileLoader(TileCache(tmp_path / name), fetch=tile_server)
         loaders.append(loader)
-        win = MainWindow(tile_loader=loader, settings=settings)
+        elevation_loader = None
+        if elevation:
+            elevation_loader = TileLoader(
+                TileCache(tmp_path / f"{name}-elevation"), fetch=elevation_server
+            )
+            loaders.append(elevation_loader)
+        win = MainWindow(tile_loader=loader, settings=settings, elevation_loader=elevation_loader)
         qtbot.addWidget(win)
         win.go_to(45.0, 5.0, 12)
         return win
@@ -301,6 +310,8 @@ def test_export_gpx(make_window, tmp_path, monkeypatch):
 
     assert window.export_gpx(path, waypoints=False)
     assert gpxpy.parse(path.read_text(encoding="utf-8")).waypoints == []
+    assert "<ele>" not in path.read_text(encoding="utf-8")
+    assert "without elevations" in window.statusBar().currentMessage()
 
 
 ##
@@ -355,3 +366,30 @@ def test_gpx_file_dialog(qtbot, tmp_path):
     assert dialog.waypoints_box.parent() is not None
     dialog.waypoints_box.setChecked(False)
     assert not dialog.include_waypoints()
+
+
+##
+#  \brief Elevation tiles move into the project, and the GPX gets elevations.
+#
+# @param qtbot          pytest-qt helper
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+#
+def test_elevation_cache_and_export(qtbot, make_window, tmp_path):
+    window = make_window(elevation=True)
+    window.track.append((45.0, 5.0))
+    window.track.append((45.01, 5.02))
+    qtbot.waitUntil(lambda: window.profile_view.profile is not None, timeout=5000)
+
+    folder = tmp_path / "Mont Aiguille"
+    assert window.save_project_to(folder)
+    assert list((folder / "cache" / "elevation").rglob("*.png"))
+    assert not list((tmp_path / "scratch-elevation").rglob("*.png"))
+    assert window.elevation_loader.cache.directory == project_io.elevation_dir(folder.resolve())
+
+    path = tmp_path / "track.gpx"
+    assert window.export_gpx(path, waypoints=True)
+    gpx = gpxpy.parse(path.read_text(encoding="utf-8"))
+    assert all(point.elevation is not None for point in gpx.tracks[0].segments[0].points)
+    assert all(waypoint.elevation is not None for waypoint in gpx.waypoints)
+    assert "without elevations" not in window.statusBar().currentMessage()
