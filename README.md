@@ -15,6 +15,7 @@ packages only: no virtual environment is needed.
 - [Running from the sources](#running-from-the-sources)
 - [Debian package](#debian-package)
 - [Development](#development)
+- [Docker wrapper](#docker-wrapper)
 - [License](#license)
 
 
@@ -100,7 +101,7 @@ The `debian/` folder builds a package for Debian testing. It depends on
 PyQt6 only, and installs the `hike` command, a desktop entry, the icon and
 manual pages in English and French.
 
-The simplest way to build it is the Docker wrapper `tools/docker.sh`:
+The simplest way to build it is the Docker wrapper (see below):
 
 ```sh
 tools/docker.sh deb
@@ -128,6 +129,52 @@ Functions and classes are documented with Doxygen comment blocks (`##`).
 Translations live in `src/hike/translations/`. Only the `.ts` sources are
 kept in git; `tools/docker.sh tr` updates them from the code and compiles
 the `.qm` files.
+
+
+## Docker wrapper
+
+`tools/docker.sh` runs everything in a Debian testing image (Qt 6 and Qt 5,
+ruff, translation and packaging tools), built from `files/Dockerfile`. The
+repository is mounted at `/src`, and the container runs with your user
+identity, so created files belong to you.
+
+| Command        | Effect                                                      |
+|----------------|-------------------------------------------------------------|
+| `build`        | Build the image (again after a `files/Dockerfile` change)   |
+| `test [ARGS]`  | Run pytest with PyQt6, then PyQt5, offscreen                |
+| `lint [ARGS]`  | Run `ruff check` on `src/` and `tests/`                     |
+| `tr`           | Update the `.ts` files from the code, compile the `.qm`     |
+| `deb [ARGS]`   | Build the package into `dist/`, run lintian, test install   |
+| `run [ARGS]`   | Start Hike on the local display                             |
+| `shell`        | Open a shell in the container                               |
+
+Start with:
+
+```sh
+tools/docker.sh build
+tools/docker.sh test
+```
+
+Extra arguments go to the underlying tool: pytest, ruff, dpkg-buildpackage
+or Hike itself, e.g. `tools/docker.sh run --lang fr --qt-api pyqt5`.
+
+**deb** builds on a copy of the sources inside the container, so the
+repository stays clean. lintian findings are shown but do not fail the
+command. The package is then installed in a fresh Debian testing container
+(network needed) to check its dependencies.
+`DEB_BUILD_OPTIONS=nocheck tools/docker.sh deb` skips the build tests.
+
+**run** uses Wayland when `WAYLAND_DISPLAY` is set, X11 otherwise. Force it
+with `HIKE_DISPLAY=wayland` or `HIKE_DISPLAY=x11`. X11 works on a local
+display and through SSH forwarding (`ssh -X`). Your settings folder
+`~/.config/Hike` is shared with the container.
+
+Environment variables:
+
+| Variable       | Effect                                       |
+|----------------|----------------------------------------------|
+| `HIKE_IMAGE`   | Image name (default `hike-dev`)              |
+| `HIKE_DISPLAY` | `wayland` or `x11`, for `run`                |
 
 
 ## License
