@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+
+export PYBUILD_NAME = hike
+
+# Tests run offscreen with PyQt6, the only binding the package depends on.
+export QT_QPA_PLATFORM = offscreen
+export HIKE_QT_API = pyqt6
+
+LRELEASE = /usr/lib/qt6/bin/lrelease
+
+%:
+	dh $@ --buildsystem=pybuild
+
+# Compiled translations are not kept in git: build them from the .ts files
+# so that package-data ships them.
+override_dh_auto_build:
+	$(LRELEASE) src/hike/translations/*.ts
+	dh_auto_build
+
+override_dh_clean:
+	dh_clean
+	rm -f src/hike/translations/*.qm

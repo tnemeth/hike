@@ -1,0 +1,2 @@
+data/hike.desktop usr/share/applications
+src/hike/icons/hike.svg usr/share/icons/hicolor/scalable/apps

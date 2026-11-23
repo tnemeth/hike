@@ -1,0 +1,35 @@
+Source: hike
+Section: utils
+Priority: optional
+Maintainer: Thomas Nemeth <tnemeth@free.fr>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-python,
+ pybuild-plugin-pyproject,
+ python3-all,
+ python3-setuptools,
+ qt6-l10n-tools,
+ python3-gpxpy <!nocheck>,
+ python3-networkx <!nocheck>,
+ python3-numpy <!nocheck>,
+ python3-pyqt6 <!nocheck>,
+ python3-pytest <!nocheck>,
+ python3-pytestqt <!nocheck>,
+ python3-requests <!nocheck>,
+ qt6-svg-plugins <!nocheck>,
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: hike
+Architecture: all
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-pyqt6,
+ qt6-svg-plugins,
+Description: draw hiking tracks on an OpenStreetMap map
+ Hike draws a hiking track on an OpenStreetMap map, either point by
+ point or along the paths of the map. A scanned map image can be laid
+ under the map and calibrated to help drawing the track.
+ .
+ The track is saved in a project folder and exported as a GPX file.
