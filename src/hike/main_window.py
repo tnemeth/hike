@@ -209,9 +209,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.draw_action.setShortcut(QtGui.QKeySequence("T"))
         self.draw_action.setToolTip(
             self.tr(
-                "Click: add a waypoint (on the track: insert it). "
-                "Drag a waypoint: move it. Right-click a waypoint: delete it; "
-                "a segment: follow paths or straight line."
+                "Click: add a waypoint at the end. "
+                "Drag the track: insert a waypoint. Drag a waypoint: move it. "
+                "Right-click a waypoint: delete it; a segment: follow paths or straight line."
             )
         )
         self.draw_action.toggled.connect(self._set_draw_mode)
@@ -321,10 +321,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_opacity()
 
     ##
-    #  \brief Create the status bar: routing progress, track length, cursor
-    #         coordinates and zoom level.
+    #  \brief Create the status bar: drawing hint, routing progress, track
+    #         length, cursor coordinates and zoom level.
     #
     def _create_status_bar(self):
+        self.hint_label = QtWidgets.QLabel(self)
+        self.statusBar().addWidget(self.hint_label, 1)
+        self._show_draw_hint(self.draw_action.isChecked())
         self.routing_label = QtWidgets.QLabel(self)
         self.length_label = QtWidgets.QLabel(self)
         self.zoom_label = QtWidgets.QLabel(self)
@@ -336,7 +339,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.map_view.zoom_changed.connect(self._show_zoom)
         self.map_view.cursor_moved.connect(self._show_cursor)
         self._show_zoom(self.map_view.zoom())
-        self.statusBar().showMessage(self.tr("Ready"))
         self.underlay.message.connect(self._show_underlay_message)
         self.route_controller.pending_changed.connect(self._show_routing)
         self.route_controller.message.connect(self._show_routing_failure)
@@ -1014,7 +1016,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return QtCore.Qt.CursorShape.CrossCursor
         if self.underlay.is_picking():
             return None
-        return self.image_editor.hover(x, y)
+        cursor = self.image_editor.hover(x, y)
+        if cursor is None:
+            cursor = self.track_editor.hover(x, y)
+        return cursor
 
     ##
     #  \brief Turn the "Draw track" mode on or off.
@@ -1023,10 +1028,18 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     def _set_draw_mode(self, enabled):
         self.track_editor.set_enabled(enabled)
+        self._show_draw_hint(enabled)
+
+    ##
+    #  \brief Show in the status bar how to draw the track.
+    #
+    # @param enabled        True when the "Draw track" mode is on
+    #
+    def _show_draw_hint(self, enabled):
         if enabled:
-            self.statusBar().showMessage(self.draw_action.toolTip(), 10000)
+            self.hint_label.setText(self.draw_action.toolTip())
         else:
-            self.statusBar().clearMessage()
+            self.hint_label.setText(self.tr('Press T or click "Draw track" to edit the track.'))
 
     ##
     #  \brief Choose the mode of the new segments.

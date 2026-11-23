@@ -288,6 +288,49 @@ def test_drag_moves_point(drawn):
 
 
 ##
+#  \brief Dragging the track inserts a waypoint and moves it, as one
+#         undoable step (F15); the map does not pan.
+#
+# @param drawn          window with three waypoints
+#
+def test_drag_track_inserts_point(drawn):
+    window, positions = drawn
+    view = window.map_view
+    center_before = view.center_world()
+    count = window.undo_stack.count()
+    middle = (positions[0] + positions[1]) / 2
+    target = middle + QtCore.QPoint(0, 60)
+    expected = to_world(view, target)
+    drag(view, middle, target)
+    assert view.center_world() == center_before
+    assert len(window.track) == 4
+    assert geo.latlon_to_world(*window.track.points()[1]) == pytest.approx(expected)
+    assert window.undo_stack.count() == count + 1
+    assert window.undo_stack.undoText() == "Insert waypoint"
+    window.undo_action.trigger()
+    assert len(window.track) == 3
+
+
+##
+#  \brief In "Draw track" mode, the cursor shows what can be dragged.
+#
+# @param drawn          window with three waypoints
+#
+def test_hover_cursor(drawn):
+    window, positions = drawn
+    editor = window.track_editor
+    middle = to_world(window.map_view, (positions[0] + positions[1]) / 2)
+    point = to_world(window.map_view, positions[1])
+    far = to_world(window.map_view, QtCore.QPoint(1000, 100))
+    open_hand = QtCore.Qt.CursorShape.OpenHandCursor
+    assert editor.hover(*middle) == open_hand
+    assert editor.hover(*point) == open_hand
+    assert editor.hover(*far) == QtCore.Qt.CursorShape.CrossCursor
+    editor.set_enabled(False)
+    assert editor.hover(*middle) is None
+
+
+##
 #  \brief Dragging away from waypoints still pans the map.
 #
 # @param drawn          window with three waypoints

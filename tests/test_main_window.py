@@ -73,13 +73,30 @@ def test_menus_exist(window):
 
 
 ##
-#  \brief The status bar shows "Ready" and the zoom level after start-up.
+#  \brief The status bar tells how to start drawing and shows the zoom
+#         level after start-up.
 #
 # @param window         main window under test
 #
 def test_status_bar(window):
-    assert window.statusBar().currentMessage() == "Ready"
+    assert "Draw track" in window.hint_label.text()
     assert window.zoom_label.text() == f"Zoom {window.map_view.zoom()}"
+
+
+##
+#  \brief In "Draw track" mode, the status bar keeps the drawing help and
+#         the map shows a cross cursor.
+#
+# @param window         main window under test
+#
+def test_draw_mode_hint_and_cursor(window):
+    assert window._on_map_hovered(100.0, 100.0) is None
+    window.draw_action.setChecked(True)
+    assert window.hint_label.text() == window.draw_action.toolTip()
+    assert window._on_map_hovered(100.0, 100.0) == QtCore.Qt.CursorShape.CrossCursor
+    window.draw_action.setChecked(False)
+    assert "Draw track" in window.hint_label.text()
+    assert window._on_map_hovered(100.0, 100.0) is None
 
 
 ##

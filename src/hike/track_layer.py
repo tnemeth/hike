@@ -219,6 +219,56 @@ class _MoveGesture:
 
 
 ##
+#  \brief Press on a segment: inserts a waypoint there, then drags it.
+#
+#       A press released without moving inserts the waypoint where the
+#       segment was clicked. Pushed as a single command on release.
+#
+class _InsertGesture:
+    ## Cursor shown during the drag.
+    cursor = QtCore.Qt.CursorShape.ClosedHandCursor
+
+    ##
+    #  \brief Start the gesture.
+    #
+    # @param editor         TrackEditor
+    # @param index          index of the pressed segment
+    # @param point          point of the segment under the cursor (lat, lon)
+    #
+    def __init__(self, editor, index, point):
+        self._editor = editor
+        self._index = index + 1
+        self._point = point
+        self._before = editor.track.snapshot()
+        self._inserted = False
+
+    ##
+    #  \brief Follow the cursor, inserting the waypoint on the first move.
+    #
+    # @param x              world abscissa of the cursor
+    # @param y              world ordinate of the cursor
+    #
+    def move(self, x, y):
+        self._insert()
+        self._editor.track.move(self._index, geo.world_to_latlon(x, y))
+
+    ##
+    #  \brief End the gesture and record it for undo.
+    #
+    def release(self):
+        self._insert()
+        self._editor.push(self._editor.tr("Insert waypoint"), self._before)
+
+    ##
+    #  \brief Insert the waypoint, once.
+    #
+    def _insert(self):
+        if not self._inserted:
+            self._inserted = True
+            self._editor.track.insert(self._index, self._point)
+
+
+##
 #  \brief Turns map clicks and drags into undoable track operations.
 #
 #       Does nothing while disabled (outside the "Draw track" mode).
@@ -256,19 +306,42 @@ class TrackEditor(QtCore.QObject):
         self._enabled = bool(enabled)
 
     ##
-    #  \brief Handle a left-button press: grab a waypoint under the cursor.
+    #  \brief Handle a left-button press: grab a waypoint under the cursor,
+    #         or insert one into the segment under it (F15).
     #
     # @param x              world abscissa
     # @param y              world ordinate
-    # @return               gesture moving that waypoint, or None
+    # @return               gesture moving or inserting a waypoint, or None
     #
     def press(self, x, y):
         if not self._enabled:
             return None
         index = self.track.nearest_point(x, y, self._tolerance())
-        if index is None:
+        if index is not None:
+            return _MoveGesture(self, index)
+        hit = self.track.nearest_segment(x, y, self._tolerance())
+        if hit is not None:
+            return _InsertGesture(self, *hit)
+        return None
+
+    ##
+    #  \brief Return the cursor to show over the map in "Draw track" mode.
+    #
+    # @param x              world abscissa of the cursor
+    # @param y              world ordinate of the cursor
+    # @return               open hand over a waypoint or a segment (they can
+    #                       be dragged), cross elsewhere; None when disabled
+    #
+    def hover(self, x, y):
+        if not self._enabled:
             return None
-        return _MoveGesture(self, index)
+        tolerance = self._tolerance()
+        if (
+            self.track.nearest_point(x, y, tolerance) is not None
+            or self.track.nearest_segment(x, y, tolerance) is not None
+        ):
+            return QtCore.Qt.CursorShape.OpenHandCursor
+        return QtCore.Qt.CursorShape.CrossCursor
 
     ##
     #  \brief Handle a click: insert into a nearby segment, or append.
