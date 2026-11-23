@@ -73,3 +73,29 @@ def test_short_tracks():
     track.append((45.0, 5.0))
     points = gpxpy.parse(track_to_gpx(track)).tracks[0].segments[0].points
     assert [(p.latitude, p.longitude) for p in points] == [pytest.approx((45.0, 5.0))]
+
+
+##
+#  \brief With elevations, every track point and waypoint gets an ele element.
+#
+def test_gpx_elevations():
+    asked = []
+
+    def elevations(points):
+        asked.append(list(points))
+        return [1000.0 + index + 0.04 for index in range(len(points))]
+
+    gpx = gpxpy.parse(track_to_gpx(bent_track(), waypoints=True, elevations=elevations))
+    assert len(asked) == 1
+    points = gpx.tracks[0].segments[0].points
+    assert [p.elevation for p in points] == [1000.0, 1001.0, 1002.0, 1003.0]
+    assert [w.elevation for w in gpx.waypoints] == [1004.0, 1005.0, 1006.0]
+
+
+##
+#  \brief Without elevation data, no point gets an ele element.
+#
+def test_gpx_without_elevations():
+    text = track_to_gpx(bent_track(), waypoints=True, elevations=lambda points: None)
+    assert "<ele>" not in text
+    assert "<ele>" not in track_to_gpx(bent_track())
