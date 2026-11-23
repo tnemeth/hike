@@ -297,10 +297,13 @@ class MainWindow(QtWidgets.QMainWindow):
     #       It holds the zoom buttons, the track drawing actions, the merge
     #       action, the place search field and the opacity slider. Return in
     #       the search field starts a search; the slider applies the opacity.
+    #       The toolbar stays fixed: it can be neither moved nor detached.
     #
     def _create_toolbar(self):
         self.main_toolbar = self.addToolBar(self.tr("Main"))
         self.main_toolbar.setObjectName("main_toolbar")
+        self.main_toolbar.setMovable(False)
+        self.main_toolbar.setFloatable(False)
         self.main_toolbar.addAction(self.zoom_in_action)
         self.main_toolbar.addAction(self.zoom_out_action)
         self.main_toolbar.addSeparator()

@@ -71,6 +71,16 @@ def test_menus_exist(window):
 
 
 ##
+#  \brief The main toolbar is fixed: it can be neither moved nor detached.
+#
+# @param window         main window under test
+#
+def test_toolbar_is_fixed(window):
+    assert not window.main_toolbar.isMovable()
+    assert not window.main_toolbar.isFloatable()
+
+
+##
 #  \brief The status bar shows the drawing help and the zoom level after start-up.
 #
 # @param window         main window under test
