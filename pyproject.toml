@@ -7,6 +7,8 @@ name = "hike"
 version = "0.1.0"
 description = "Draw a hiking track on an OpenStreetMap map and export it as GPX"
 requires-python = ">=3.10"
+# Table form: the SPDX string form needs setuptools 77 or later.
+license = {text = "GPL-3.0-or-later"}
 dependencies = [
     "requests",
     "networkx",
