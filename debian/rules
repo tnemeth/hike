@@ -5,6 +5,8 @@ export PYBUILD_NAME = hike
 # Tests run offscreen with PyQt6, the only binding the package depends on.
 export QT_QPA_PLATFORM = offscreen
 export HIKE_QT_API = pyqt6
+# Without its cache: pytest would write .pytest_cache into the package.
+export PYBUILD_TEST_ARGS = -p no:cacheprovider tests
 
 LRELEASE = /usr/lib/qt6/bin/lrelease
 

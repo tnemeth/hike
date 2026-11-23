@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=61"]
+# setuptools 77 is the first to accept an SPDX string as license.
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,8 +8,7 @@ name = "hike"
 version = "0.1.0"
 description = "Draw a hiking track on an OpenStreetMap map and export it as GPX"
 requires-python = ">=3.10"
-# Table form: the SPDX string form needs setuptools 77 or later.
-license = {text = "GPL-3.0-or-later"}
+license = "GPL-3.0-or-later"
 dependencies = [
     "requests",
     "networkx",

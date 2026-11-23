@@ -1,3 +1,4 @@
 tests
 data
 pyproject.toml
+src/hike/translations/hike_fr.ts hike/translations/hike_fr.ts
