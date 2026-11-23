@@ -1205,9 +1205,12 @@ class MainWindow(QtWidgets.QMainWindow):
     #       two.
     #
     def _on_track_changed(self):
-        self.length_label.setText(
-            self.tr("Length: {0}").format(format_length(self.track.length_metres()))
+        locale = QtCore.QLocale()
+        length = format_length(
+            self.track.length_metres(),
+            lambda value, decimals: locale.toString(float(value), "f", decimals),
         )
+        self.length_label.setText(self.tr("Length: {0}").format(length))
         self.clear_track_action.setEnabled(len(self.track) > 0)
         self.export_gpx_action.setEnabled(len(self.track) >= 2)
 

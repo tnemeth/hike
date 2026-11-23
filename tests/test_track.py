@@ -192,6 +192,8 @@ def test_format_length():
     assert format_length(0.0) == "0 m"
     assert format_length(850.4) == "850 m"
     assert format_length(12345.0) == "12.35 km"
+    comma = lambda value, decimals: f"{value:.{decimals}f}".replace(".", ",")  # noqa: E731
+    assert format_length(12345.0, comma) == "12,35 km"
 
 
 ##

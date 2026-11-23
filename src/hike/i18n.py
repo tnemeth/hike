@@ -16,7 +16,8 @@ TRANSLATIONS_DIR = Path(__file__).resolve().parent / "translations"
 #       English needs no translator. For any other language, Qt's own
 #       translation (standard dialogs) and the application translation are
 #       loaded when their files exist; missing files are silently skipped
-#       so the interface falls back to English.
+#       so the interface falls back to English. The language also becomes
+#       the default QLocale, so numbers use its decimal separator.
 #
 # @param app            running QApplication; translators are installed on it
 # @param language       language code such as "fr" or "fr_FR"; None selects
@@ -28,6 +29,8 @@ def install_translators(app, language=None):
     if language is None:
         language = QtCore.QLocale.system().name()
     language = language.strip()
+    if language:
+        QtCore.QLocale.setDefault(QtCore.QLocale(language))
     if not language or language.split("_")[0].lower() == "en":
         return []
 

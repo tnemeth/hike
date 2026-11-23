@@ -68,16 +68,35 @@ def distance_metres(a, b):
 ##
 #  \brief Format a length for display.
 #
-#       Metres are rounded to the unit, kilometres to two decimals. The text is
-#       not translated.
+#       Metres are rounded to the unit, kilometres to two decimals. The
+#       number formatter lets the interface use the decimal separator of
+#       the language; units are the same in every language.
 #
 # @param metres         length in metres (>= 0)
+# @param number         callable (value, decimals) → text; by default a
+#                       point separates the decimals
 # @return               "850 m" below one kilometre, "12.34 km" above
 #
-def format_length(metres):
+def format_length(metres, number=None):
+    if number is None:
+        number = _format_number
     if metres < 1000.0:
-        return f"{metres:.0f} m"
-    return f"{metres / 1000.0:.2f} km"
+        return f"{number(metres, 0)} m"
+    return f"{number(metres / 1000.0, 2)} km"
+
+
+##
+#  \brief Format a number with a fixed count of decimals.
+#
+#       The default formatter of format_length(): a point separates the
+#       decimals, without thousands separator.
+#
+# @param value          number
+# @param decimals       count of decimals
+# @return               text
+#
+def _format_number(value, decimals):
+    return f"{value:.{decimals}f}"
 
 
 ##
