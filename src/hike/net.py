@@ -39,10 +39,11 @@ def thread_session():
 # @param url            absolute URL
 # @param params         optional query parameters (dict)
 # @param session        session to use; None selects the thread session
+# @param read_timeout   maximum wait for the response, seconds
 # @return               requests.Response, already checked for HTTP errors
 #
-def http_get(url, params=None, session=None):
+def http_get(url, params=None, session=None, read_timeout=READ_TIMEOUT):
     session = session or thread_session()
-    response = session.get(url, params=params, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
+    response = session.get(url, params=params, timeout=(CONNECT_TIMEOUT, read_timeout))
     response.raise_for_status()
     return response
