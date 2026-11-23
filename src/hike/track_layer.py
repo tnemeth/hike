@@ -5,6 +5,7 @@
 
 from hike import geo
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand
+from hike.track import FAILED, PENDING, ROUTED, STRAIGHT
 
 Qt = QtCore.Qt
 
@@ -13,6 +14,9 @@ Z_TRACK_LINE = 5.0
 Z_TRACK_POINTS = 6.0
 LINE_COLOR = "#e6550d"
 LINE_WIDTH = 3
+# Segment waiting for its route: dotted grey. No route found: dashed red.
+PENDING_COLOR = "#7f7f7f"
+FAILED_COLOR = "#d62728"
 # Waypoint disc radius, screen pixels.
 POINT_RADIUS = 5
 START_COLOR = "#2ca02c"
@@ -91,16 +95,12 @@ class TrackLayer(QtCore.QObject):
         return [item for item in self._items if isinstance(item, QtWidgets.QGraphicsEllipseItem)]
 
     ##
-    #  \brief Return the line item.
+    #  \brief Return the line items, one per segment.
     #
-    # @return               QGraphicsPathItem, or None with fewer than two
-    #                       waypoints
+    # @return               list of QGraphicsPathItem, in track order
     #
-    def line_item(self):
-        for item in self._items:
-            if isinstance(item, QtWidgets.QGraphicsPathItem):
-                return item
-        return None
+    def line_items(self):
+        return [item for item in self._items if isinstance(item, QtWidgets.QGraphicsPathItem)]
 
     ##
     #  \brief Rebuild every item from the track.
@@ -110,21 +110,14 @@ class TrackLayer(QtCore.QObject):
             self._scene.removeItem(item)
         self._items = []
 
-        segments = self._track.segments()
-        if segments:
+        for segment in self._track.segments():
+            world = [geo.latlon_to_world(*point) for point in segment.geometry]
             path = QtGui.QPainterPath()
-            for segment in segments:
-                world = [geo.latlon_to_world(*point) for point in segment.geometry]
-                path.moveTo(*world[0])
-                for x, y in world[1:]:
-                    path.lineTo(x, y)
+            path.moveTo(*world[0])
+            for x, y in world[1:]:
+                path.lineTo(x, y)
             item = QtWidgets.QGraphicsPathItem(path)
-            pen = QtGui.QPen(QtGui.QColor(LINE_COLOR))
-            pen.setWidth(LINE_WIDTH)
-            pen.setCosmetic(True)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            item.setPen(pen)
+            item.setPen(_segment_pen(segment.status))
             item.setZValue(Z_TRACK_LINE)
             self._add(item)
 
@@ -147,6 +140,27 @@ class TrackLayer(QtCore.QObject):
     def _add(self, item):
         self._scene.addItem(item)
         self._items.append(item)
+
+
+##
+#  \brief Create the pen of a segment line.
+#
+# @param status         segment status (hike.track OK, PENDING or FAILED)
+# @return               QPen: solid orange, dotted grey while pending,
+#                       dashed red after a routing failure (F22)
+#
+def _segment_pen(status):
+    color = {PENDING: PENDING_COLOR, FAILED: FAILED_COLOR}.get(status, LINE_COLOR)
+    pen = QtGui.QPen(QtGui.QColor(color))
+    pen.setWidth(LINE_WIDTH)
+    pen.setCosmetic(True)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    if status == PENDING:
+        pen.setStyle(Qt.PenStyle.DotLine)
+    elif status == FAILED:
+        pen.setStyle(Qt.PenStyle.DashLine)
+    return pen
 
 
 ##
@@ -278,22 +292,56 @@ class TrackEditor(QtCore.QObject):
         return True
 
     ##
-    #  \brief Handle a right click: delete the waypoint under the cursor.
+    #  \brief Handle a right click: delete the waypoint under the cursor,
+    #         or offer to change the mode of the segment under it (F23).
     #
     # @param x              world abscissa
     # @param y              world ordinate
-    # @return               True when a waypoint was deleted
+    # @return               True when the track changed
     #
     def right_click(self, x, y):
         if not self._enabled:
             return False
         index = self.track.nearest_point(x, y, self._tolerance())
-        if index is None:
+        if index is not None:
+            before = self.track.snapshot()
+            self.track.remove(index)
+            self.push(self.tr("Delete waypoint"), before)
+            return True
+        hit = self.track.nearest_segment(x, y, self._tolerance())
+        if hit is None:
+            return False
+        index = hit[0]
+        mode = self.choose_segment_mode(self.track.segments()[index].mode)
+        if mode is None:
             return False
         before = self.track.snapshot()
-        self.track.remove(index)
-        self.push(self.tr("Delete waypoint"), before)
+        if not self.track.set_mode(index, mode):
+            return False
+        text = self.tr("Follow paths") if mode == ROUTED else self.tr("Straight line")
+        self.push(text, before)
         return True
+
+    ##
+    #  \brief Ask the mode of a segment with a menu at the mouse cursor.
+    #
+    # @param current        current mode of the segment
+    # @return               chosen mode (STRAIGHT or ROUTED), or None when
+    #                       the menu is dismissed
+    #
+    def choose_segment_mode(self, current):
+        menu = QtWidgets.QMenu(self._map_view)
+        routed = menu.addAction(self.tr("Follow paths"))
+        straight = menu.addAction(self.tr("Straight line"))
+        for action, mode in ((routed, ROUTED), (straight, STRAIGHT)):
+            action.setCheckable(True)
+            action.setChecked(mode == current)
+        chosen = menu.exec(QtGui.QCursor.pos())
+        if chosen is routed:
+            return ROUTED
+        if chosen is straight:
+            return STRAIGHT
+        return None
 
     ##
     #  \brief Remove every waypoint, as one undoable operation.

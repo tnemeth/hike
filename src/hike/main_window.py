@@ -22,8 +22,10 @@ from hike.qt import (
     QtWidgets,
     QUndoStack,
 )
+from hike.router import RouteController, Router
+from hike.routing import OverpassCache
 from hike.tiles import TileCache, TileLoader
-from hike.track import Track, format_length
+from hike.track import FAILED, ROUTED, STRAIGHT, Track, format_length
 from hike.track_layer import TrackEditor, TrackLayer
 from hike.underlay import UnderlayImage
 
@@ -61,20 +63,29 @@ class MainWindow(QtWidgets.QMainWindow):
     # @param place_search   PlaceSearch to use; None queries Nominatim
     # @param settings       QSettings holding the start position; None uses
     #                       the application settings
+    # @param router         Router to use; None creates one downloading
+    #                       Overpass data into a temporary cache, used like
+    #                       the tile cache
     # @param parent         parent widget, or None for a top-level window
     #
-    def __init__(self, tile_loader=None, place_search=None, settings=None, parent=None):
+    def __init__(
+        self, tile_loader=None, place_search=None, settings=None, router=None, parent=None
+    ):
         super().__init__(parent)
         self.setWindowTitle("Hike[*]")
         self.resize(1024, 768)
         self.settings = settings if settings is not None else QtCore.QSettings()
 
-        self._temp_cache = None
+        self._temp_dirs = []
         if tile_loader is None:
-            self._temp_cache = tempfile.TemporaryDirectory(prefix="hike-tiles-")
-            tile_loader = TileLoader(TileCache(self._temp_cache.name), parent=self)
+            directory = self._temp_dir("hike-tiles-")
+            tile_loader = TileLoader(TileCache(directory), parent=self)
         self.tile_loader = tile_loader
         self._scratch_cache = tile_loader.cache
+        if router is None:
+            router = Router(OverpassCache(self._temp_dir("hike-overpass-")), parent=self)
+        self.router = router
+        self._scratch_overpass = router.cache
         ## Folder of the open project (Path), or None.
         self.project_dir = None
         self._project_start = None
@@ -106,6 +117,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.undo_stack = QUndoStack(self)
         self.track_layer = TrackLayer(self.track, self.map_view.scene(), self)
         self.track_editor = TrackEditor(self.track, self.undo_stack, self.map_view, self)
+        self.route_controller = RouteController(self.track, self.router, self)
         self.map_view.clicked.connect(self._on_map_clicked)
         self.map_view.right_clicked.connect(self.track_editor.right_click)
         self.map_view.press_handler = self._on_map_pressed
@@ -198,10 +210,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.draw_action.setToolTip(
             self.tr(
                 "Click: add a waypoint (on the track: insert it). "
-                "Drag a waypoint: move it. Right-click: delete it."
+                "Drag a waypoint: move it. Right-click a waypoint: delete it; "
+                "a segment: follow paths or straight line."
             )
         )
         self.draw_action.toggled.connect(self._set_draw_mode)
+
+        self.follow_paths_action = QAction(self.tr("&Follow paths"), self)
+        self.follow_paths_action.setCheckable(True)
+        self.follow_paths_action.setShortcut(QtGui.QKeySequence("R"))
+        self.follow_paths_action.setToolTip(
+            self.tr("New segments follow the paths of the map instead of straight lines")
+        )
+        self.follow_paths_action.toggled.connect(self._set_follow_paths)
+        self.follow_paths_action.setChecked(True)
+
+        self.retry_routes_action = QAction(self.tr("Retry &failed routes"), self)
+        self.retry_routes_action.triggered.connect(self.route_controller.retry_failed)
 
         self.cancel_pair_action = QAction(self.tr("Cancel pair"), self)
         self.cancel_pair_action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Escape))
@@ -234,6 +259,8 @@ class MainWindow(QtWidgets.QMainWindow):
         edit_menu.addAction(self.redo_action)
         edit_menu.addSeparator()
         edit_menu.addAction(self.draw_action)
+        edit_menu.addAction(self.follow_paths_action)
+        edit_menu.addAction(self.retry_routes_action)
         edit_menu.addAction(self.clear_track_action)
 
         view_menu = self.menuBar().addMenu(self.tr("&View"))
@@ -265,6 +292,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.main_toolbar.addAction(self.zoom_out_action)
         self.main_toolbar.addSeparator()
         self.main_toolbar.addAction(self.draw_action)
+        self.main_toolbar.addAction(self.follow_paths_action)
         self.main_toolbar.addAction(self.undo_action)
         self.main_toolbar.addAction(self.redo_action)
         self.main_toolbar.addSeparator()
@@ -293,13 +321,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_opacity()
 
     ##
-    #  \brief Create the status bar: track length, cursor coordinates and
-    #         zoom level.
+    #  \brief Create the status bar: routing progress, track length, cursor
+    #         coordinates and zoom level.
     #
     def _create_status_bar(self):
+        self.routing_label = QtWidgets.QLabel(self)
         self.length_label = QtWidgets.QLabel(self)
         self.zoom_label = QtWidgets.QLabel(self)
         self.cursor_label = QtWidgets.QLabel(self)
+        self.statusBar().addPermanentWidget(self.routing_label)
         self.statusBar().addPermanentWidget(self.length_label)
         self.statusBar().addPermanentWidget(self.cursor_label)
         self.statusBar().addPermanentWidget(self.zoom_label)
@@ -308,6 +338,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_zoom(self.map_view.zoom())
         self.statusBar().showMessage(self.tr("Ready"))
         self.underlay.message.connect(self._show_underlay_message)
+        self.route_controller.pending_changed.connect(self._show_routing)
+        self.route_controller.message.connect(self._show_routing_failure)
+        self._show_routing(len(self.track.pending_routes()))
 
     # -------------------------------------------------------------- actions
 
@@ -562,7 +595,10 @@ class MainWindow(QtWidgets.QMainWindow):
             start=self._project_start,
             image=image,
             waypoints=self.track.points(),
-            segments=[(segment.mode, tuple(segment.geometry)) for segment in self.track.segments()],
+            segments=[
+                (segment.mode, tuple(segment.geometry), segment.status)
+                for segment in self.track.segments()
+            ],
         )
 
     ##
@@ -591,9 +627,9 @@ class MainWindow(QtWidgets.QMainWindow):
     #         project.
     #
     #       The folder must be new or empty, unless it is the open project.
-    #       The tiles cached so far go along: moved from the temporary
-    #       cache (D8), or copied from the previous project. A new project
-    #       starts on the current view (D15).
+    #       The tiles and Overpass data cached so far go along: moved from
+    #       the temporary caches (D8), or copied from the previous project.
+    #       A new project starts on the current view (D15).
     #
     # @param folder         project folder
     # @return               True when saved
@@ -618,18 +654,16 @@ class MainWindow(QtWidgets.QMainWindow):
             self._project_start = previous_start
             return False
 
-        previous_dir = self.project_dir
-        old_cache = self.tile_loader.cache
-        new_cache = TileCache(project_io.tiles_dir(folder))
-        self.tile_loader.set_cache(new_cache)
+        transfer = project_io.move_cache if self.project_dir is None else project_io.copy_cache
+        old_tiles = self.tile_loader.cache.directory
+        old_overpass = self.router.cache.directory
+        self._use_caches(folder)
         try:
-            if previous_dir is None:
-                project_io.move_cache(old_cache.directory, new_cache.directory)
-            else:
-                project_io.copy_cache(old_cache.directory, new_cache.directory)
+            transfer(old_tiles, project_io.tiles_dir(folder))
+            transfer(old_overpass, project_io.overpass_dir(folder))
         except OSError as error:
             self.statusBar().showMessage(
-                self.tr("Map tiles not moved into the project: {0}").format(error), 10000
+                self.tr("Cached map data not moved into the project: {0}").format(error), 10000
             )
         self.project_dir = folder
         self._project_changed()
@@ -669,12 +703,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.show_error(self.tr("Open project"), str(error))
             return False
 
+        self._use_caches(folder)
         self.underlay.remove()
         if data.image is not None:
             self._restore_image(data.image)
         self.track.load(data.waypoints, data.segments)
         self.undo_stack.clear()
-        self.tile_loader.set_cache(TileCache(project_io.tiles_dir(folder)))
         self.project_dir = folder
         self._project_start = data.start
         self._project_changed()
@@ -695,7 +729,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.underlay.remove()
         self.track.load([], [])
         self.undo_stack.clear()
-        self.tile_loader.set_cache(self._scratch_cache)
+        self._use_caches(None)
         self.project_dir = None
         self._project_start = None
         self._project_changed()
@@ -862,6 +896,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_panel.show()
 
     ##
+    #  \brief Send the next tile and Overpass downloads to a project, or to
+    #         the temporary caches.
+    #
+    # @param folder         project folder, or None without project
+    #
+    def _use_caches(self, folder):
+        if folder is None:
+            self.tile_loader.set_cache(self._scratch_cache)
+            self.router.set_cache(self._scratch_overpass)
+        else:
+            self.tile_loader.set_cache(TileCache(project_io.tiles_dir(folder)))
+            self.router.set_cache(OverpassCache(project_io.overpass_dir(folder)))
+
+    ##
+    #  \brief Create a temporary directory removed when the window closes.
+    #
+    # @param prefix         directory name prefix
+    # @return               directory path (str)
+    #
+    def _temp_dir(self, prefix):
+        directory = tempfile.TemporaryDirectory(prefix=prefix)
+        self._temp_dirs.append(directory)
+        return directory.name
+
+    ##
     #  \brief Follow a change of the open project: title, actions and saved
     #         state.
     #
@@ -970,6 +1029,35 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().clearMessage()
 
     ##
+    #  \brief Choose the mode of the new segments.
+    #
+    # @param enabled        True to follow the paths, False for straight
+    #                       lines
+    #
+    def _set_follow_paths(self, enabled):
+        self.track.default_mode = ROUTED if enabled else STRAIGHT
+
+    ##
+    #  \brief Show how many segments wait for their route.
+    #
+    # @param count          number of pending segments
+    #
+    def _show_routing(self, count):
+        self.routing_label.setText(self.tr("Routing… ({0})").format(count) if count else "")
+        self.routing_label.setVisible(bool(count))
+        self.retry_routes_action.setEnabled(
+            any(segment.status == FAILED for segment in self.track.segments())
+        )
+
+    ##
+    #  \brief Report a segment left as a straight line (F22).
+    #
+    # @param text           reason given by the router
+    #
+    def _show_routing_failure(self, text):
+        self.statusBar().showMessage(self.tr("No route: {0}").format(text), 10000)
+
+    ##
     #  \brief Show the track length and update the track actions.
     #
     def _on_track_changed(self):
@@ -1009,7 +1097,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     ##
     #  \brief Ask about unsaved changes, then stop background work and
-    #         remove the temporary cache on close.
+    #         remove the temporary caches on close.
     #
     # @param event          close event
     #
@@ -1019,7 +1107,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.tile_loader.shutdown()
         self.place_search.shutdown()
-        if self._temp_cache is not None:
-            self._temp_cache.cleanup()
-            self._temp_cache = None
+        self.router.shutdown()
+        for directory in self._temp_dirs:
+            directory.cleanup()
+        self._temp_dirs = []
         super().closeEvent(event)

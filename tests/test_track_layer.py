@@ -8,8 +8,16 @@ pytest.importorskip("pytestqt")
 from hike import geo  # noqa: E402
 from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
-from hike.track import Track  # noqa: E402
-from hike.track_layer import END_COLOR, START_COLOR, TrackEditor, TrackLayer  # noqa: E402
+from hike.track import ROUTED, STRAIGHT, Track  # noqa: E402
+from hike.track_layer import (  # noqa: E402
+    END_COLOR,
+    FAILED_COLOR,
+    LINE_COLOR,
+    PENDING_COLOR,
+    START_COLOR,
+    TrackEditor,
+    TrackLayer,
+)
 
 Qt = QtCore.Qt
 EVENT = QtCore.QEvent.Type
@@ -147,7 +155,7 @@ def drawn(window):
 
 
 ##
-#  \brief The layer draws one disc per waypoint and one line.
+#  \brief The layer draws one disc per waypoint and one line per segment.
 #
 # @param qapp           QApplication fixture from pytest-qt
 #
@@ -156,19 +164,45 @@ def test_layer_items(qapp):
     track = Track()
     layer = TrackLayer(track, scene)
     assert layer.point_items() == []
-    assert layer.line_item() is None
+    assert layer.line_items() == []
     track.append((45.0, 5.0))
     assert len(layer.point_items()) == 1
-    assert layer.line_item() is None
+    assert layer.line_items() == []
     track.append((45.0, 5.1))
     track.append((45.1, 5.1))
     discs = layer.point_items()
     assert len(discs) == 3
     assert discs[0].brush().color() == QtGui.QColor(START_COLOR)
     assert discs[-1].brush().color() == QtGui.QColor(END_COLOR)
-    assert layer.line_item() is not None
+    assert len(layer.line_items()) == 2
     track.clear()
     assert scene.items() == []
+
+
+##
+#  \brief Segment lines follow their status: solid, dotted grey while
+#         pending, dashed red after a failure.
+#
+# @param qapp           QApplication fixture from pytest-qt
+#
+def test_segment_styles(qapp):
+    scene = QtWidgets.QGraphicsScene()
+    track = Track()
+    layer = TrackLayer(track, scene)
+    track.append((45.0, 5.0))
+    track.default_mode = ROUTED
+    track.append((45.0, 5.1))
+    track.default_mode = STRAIGHT
+    track.append((45.1, 5.1))
+    pens = [item.pen() for item in layer.line_items()]
+    assert pens[0].style() == Qt.PenStyle.DotLine
+    assert pens[0].color() == QtGui.QColor(PENDING_COLOR)
+    assert pens[1].style() == Qt.PenStyle.SolidLine
+    assert pens[1].color() == QtGui.QColor(LINE_COLOR)
+    track.apply_route((45.0, 5.0), (45.0, 5.1), None)
+    pen = layer.line_items()[0].pen()
+    assert pen.style() == Qt.PenStyle.DashLine
+    assert pen.color() == QtGui.QColor(FAILED_COLOR)
 
 
 ##
@@ -280,6 +314,33 @@ def test_right_click_deletes(drawn):
     assert len(window.track.segments()) == 1
     click(view, QtCore.QPoint(1000, 100), RIGHT)
     assert len(window.track) == 2
+
+
+##
+#  \brief A right click on a segment offers its mode (F23); the change can
+#         be undone, and a dismissed menu changes nothing.
+#
+# @param drawn          window with three waypoints
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_right_click_segment_mode(drawn, monkeypatch):
+    window, positions = drawn
+    editor = window.track_editor
+    middle = (positions[0] + positions[1]) / 2
+    before = window.track.segments()[0].mode
+    other = STRAIGHT if before == ROUTED else ROUTED
+    offered = []
+    monkeypatch.setattr(editor, "choose_segment_mode", lambda mode: offered.append(mode))
+    click(window.map_view, middle, RIGHT)
+    assert offered == [before]
+    assert window.track.segments()[0].mode == before
+
+    monkeypatch.setattr(editor, "choose_segment_mode", lambda mode: other)
+    click(window.map_view, middle, RIGHT)
+    assert window.track.segments()[0].mode == other
+    assert len(window.track) == 3
+    window.undo_action.trigger()
+    assert window.track.segments()[0].mode == before
 
 
 ##

@@ -92,6 +92,8 @@ def test_save_project_as(make_window, image_file, tmp_path):
     window = make_window()
     (tmp_path / "scratch" / "12" / "1").mkdir(parents=True)
     (tmp_path / "scratch" / "12" / "1" / "2.png").write_bytes(b"tile")
+    scratch_overpass = window.router.cache
+    scratch_overpass.put((900, 100), '{"elements": []}')
     assert not window.isWindowModified()
     build_work(window, image_file)
     assert window.is_modified()
@@ -108,6 +110,9 @@ def test_save_project_as(make_window, image_file, tmp_path):
     assert (folder / "cache" / "tiles" / "12" / "1" / "2.png").read_bytes() == b"tile"
     assert not any((tmp_path / "scratch").iterdir())
     assert window.tile_loader.cache.directory == project_io.tiles_dir(folder.resolve())
+    assert (folder / "cache" / "overpass" / "900_100.json").is_file()
+    assert scratch_overpass.get((900, 100)) is None
+    assert window.router.cache.directory == project_io.overpass_dir(folder.resolve())
     assert project_io.read_project(folder).start == pytest.approx((45.0, 5.0, 12))
 
 

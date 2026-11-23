@@ -39,6 +39,29 @@ def _discard_unsaved_changes(monkeypatch):
 
 
 ##
+#  \brief Keep the tests off the network and free of blocking menus.
+#
+#       Overpass downloads fail as if offline, unless a test gives its own
+#       fake download to the Router. The segment mode menu is dismissed.
+#
+# @param monkeypatch    pytest monkeypatch fixture
+#
+@pytest.fixture(autouse=True)
+def _offline_routing(monkeypatch):
+    from hike import routing
+
+    def offline(cell, *args, **kwargs):
+        raise OSError("offline")
+
+    monkeypatch.setattr(routing, "fetch_cell", offline)
+    track_layer = sys.modules.get("hike.track_layer")
+    if track_layer is not None:
+        monkeypatch.setattr(
+            track_layer.TrackEditor, "choose_segment_mode", lambda self, current: None
+        )
+
+
+##
 #  \brief Fake tile server: returns a plain PNG and records the requests.
 #
 #       Tests never reach the network.

@@ -17,6 +17,7 @@ from pathlib import Path
 PROJECT_FILE = "project.json"
 CACHE_DIR = "cache"
 TILES_DIR = "tiles"
+OVERPASS_DIR = "overpass"
 IMAGE_STEM = "image"
 FORMAT_NAME = "hike-project"
 FORMAT_VERSION = 1
@@ -67,7 +68,8 @@ class ProjectData:
     image: ImageState = None
     ## Waypoints, list of (lat, lon).
     waypoints: list = field(default_factory=list)
-    ## Segments, list of (mode, geometry); geometry is a tuple of (lat, lon).
+    ## Segments, list of (mode, geometry, status); geometry is a tuple of
+    #  (lat, lon).
     segments: list = field(default_factory=list)
 
 
@@ -92,6 +94,16 @@ def project_file(folder):
 #
 def tiles_dir(folder):
     return Path(folder) / CACHE_DIR / TILES_DIR
+
+
+##
+#  \brief Return the Overpass cache directory of a project.
+#
+# @param folder         project folder
+# @return               Path of cache/overpass
+#
+def overpass_dir(folder):
+    return Path(folder) / CACHE_DIR / OVERPASS_DIR
 
 
 ##
@@ -304,8 +316,12 @@ def _to_dict(folder, data):
         "track": {
             "waypoints": [[float(lat), float(lon)] for lat, lon in data.waypoints],
             "segments": [
-                {"mode": mode, "geometry": [[float(lat), float(lon)] for lat, lon in geometry]}
-                for mode, geometry in data.segments
+                {
+                    "mode": mode,
+                    "status": status,
+                    "geometry": [[float(lat), float(lon)] for lat, lon in geometry],
+                }
+                for mode, geometry, status in data.segments
             ],
         },
     }
@@ -347,7 +363,11 @@ def _from_dict(folder, content):
     track = content.get("track") or {}
     waypoints = [_pair_point(point) for point in track.get("waypoints", [])]
     segments = [
-        (str(segment["mode"]), tuple(_pair_point(point) for point in segment["geometry"]))
+        (
+            str(segment["mode"]),
+            tuple(_pair_point(point) for point in segment["geometry"]),
+            str(segment.get("status", "ok")),
+        )
         for segment in track.get("segments", [])
     ]
     return ProjectData(start=start, image=image, waypoints=waypoints, segments=segments)

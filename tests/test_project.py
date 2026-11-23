@@ -31,7 +31,7 @@ def full_project(image):
             opacity=35,
         ),
         waypoints=[(45.0, 5.0), (45.1, 5.1)],
-        segments=[("straight", ((45.0, 5.0), (45.05, 5.02), (45.1, 5.1)))],
+        segments=[("routed", ((45.0, 5.0), (45.05, 5.02), (45.1, 5.1)), "ok")],
     )
 
 
@@ -58,6 +58,26 @@ def test_image_path_is_relative(tmp_path):
     assert content["image"]["file"] == "image.png"
     assert content["format"] == project.FORMAT_NAME
     assert content["version"] == project.FORMAT_VERSION
+
+
+##
+#  \brief A segment without status (lot 6 projects) reads as "ok".
+#
+# @param tmp_path       pytest temporary directory
+#
+def test_segment_status_defaults_to_ok(tmp_path):
+    content = {
+        "format": project.FORMAT_NAME,
+        "version": 1,
+        "track": {
+            "waypoints": [[45.0, 5.0], [45.1, 5.1]],
+            "segments": [{"mode": "straight", "geometry": [[45.0, 5.0], [45.1, 5.1]]}],
+        },
+    }
+    (tmp_path / project.PROJECT_FILE).write_text(json.dumps(content), encoding="utf-8")
+    assert project.read_project(tmp_path).segments == [
+        ("straight", ((45.0, 5.0), (45.1, 5.1)), "ok")
+    ]
 
 
 ##
