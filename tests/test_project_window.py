@@ -301,6 +301,42 @@ def test_export_gpx(make_window, tmp_path, monkeypatch):
 
 
 ##
+#  \brief Calibration points never become track waypoints, even when
+#         entered in "Draw track" mode, and never reach the GPX file.
+#
+# @param make_window    window factory
+# @param image_file     path of the test image
+# @param tmp_path       pytest temporary directory
+#
+def test_calibration_stays_out_of_track_and_gpx(make_window, image_file, tmp_path):
+    window = make_window()
+    window.follow_paths_action.setChecked(False)
+    window.draw_action.setChecked(True)
+    assert window.load_image(image_file)
+    center = window.map_view.center_world()
+    for image_point, offset in (((0, 0), (-0.01, -0.0075)), ((400, 300), (0.01, 0.0075))):
+        window.underlay.begin_pair()
+        window.underlay.handle_image_click(*image_point)
+        window._on_map_clicked(center.x() + offset[0], center.y() + offset[1])
+    assert len(window.underlay.pairs()) == 2
+    assert len(window.track) == 0
+
+    window._on_map_clicked(center.x() - 0.002, center.y())
+    window._on_map_clicked(center.x() + 0.002, center.y())
+    waypoints = window.track.points()
+    assert len(waypoints) == 2
+
+    path = tmp_path / "track.gpx"
+    assert window.export_gpx(path, waypoints=True)
+    gpx = gpxpy.parse(path.read_text(encoding="utf-8"))
+    exported = [(p.latitude, p.longitude) for p in gpx.waypoints]
+    exported += [(p.latitude, p.longitude) for p in gpx.tracks[0].segments[0].points]
+    assert len(exported) == 4
+    for point in exported:
+        assert any(point == pytest.approx(w) for w in waypoints)
+
+
+##
 #  \brief The GPX file dialog carries the "Include waypoints" option.
 #
 # @param qtbot          pytest-qt helper
