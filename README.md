@@ -1,0 +1,139 @@
+# Hike
+
+Hike is a desktop application to prepare hikes. It shows an OpenStreetMap
+map, lets you draw a track on it, and exports the track as a GPX file for a
+GPS device or a phone.
+
+It is written in Python with PyQt6 (PyQt5 also works) and runs on Debian
+packages only: no virtual environment is needed.
+
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Running from the sources](#running-from-the-sources)
+- [Debian package](#debian-package)
+- [Development](#development)
+- [License](#license)
+
+
+## Features
+
+- **Map**: OpenStreetMap tiles with a disk cache, mouse drag and wheel zoom,
+  place search (Nominatim), "Go to coordinates", saved start position.
+- **Track drawing**: click to add a waypoint, drag to move it, right click
+  to delete it, drag a segment to insert a waypoint. Undo and redo. The
+  status bar shows the track length.
+- **Follow paths**: new segments follow the paths and roads of the map.
+  Routes are computed locally, in the background, from OpenStreetMap data
+  downloaded from the Overpass API. A right click on a segment switches it
+  between a straight line and the paths.
+- **Scanned map image**: open a scanned or photographed map beside the map,
+  calibrate it with pairs of points, then merge it above or below the map
+  with an adjustable opacity. Handles move, rotate and scale it; an advanced
+  mode retouches the image. Calibration points never go into the track or
+  the GPX file.
+- **Projects**: a project folder holds the track, a copy of the image, its
+  calibration, the start position and the cached map data, so that it can
+  be opened again offline.
+- **GPX export** of the track.
+- **Interface** in English and French.
+
+
+## Requirements
+
+Python 3.10 or later, and these Debian packages:
+
+| Package            | Use                                 |
+|--------------------|-------------------------------------|
+| `python3-pyqt6`    | User interface (Qt 6)               |
+| `qt6-svg-plugins`  | Application icon                    |
+| `python3-requests` | Downloads (tiles, search, Overpass) |
+| `python3-networkx` | Path following                      |
+| `python3-gpxpy`    | GPX export                          |
+| `python3-numpy`    | Image calibration                   |
+
+`python3-pyqt5` can replace or complement `python3-pyqt6`.
+
+```sh
+sudo apt install python3-pyqt6 qt6-svg-plugins python3-requests \
+    python3-networkx python3-gpxpy python3-numpy
+```
+
+
+## Running from the sources
+
+```sh
+PYTHONPATH=src python3 -m hike
+```
+
+Options:
+
+| Option                   | Effect                                         |
+|--------------------------|------------------------------------------------|
+| `--lang CODE`            | Interface language, e.g. `fr` or `en`          |
+| `--qt-api {pyqt6,pyqt5}` | Force the Qt binding                           |
+
+Without `--lang`, the language of the system locale is used.
+
+The first Ctrl-C in the terminal closes the window, asking about unsaved
+changes. A second one stops Hike at once.
+
+User settings are kept in `~/.config/Hike/Hike.conf`.
+
+
+### Qt binding
+
+Without `--qt-api` or `HIKE_QT_API`, Hike picks the binding as follows:
+
+- in a Plasma 5 session (`KDE_SESSION_VERSION=5`): PyQt5 first, then PyQt6;
+- elsewhere: PyQt6 first, then PyQt5.
+
+Plasma 5 gives its theme (Breeze style, fonts) to Qt 5 applications only;
+with PyQt6, Hike would use the plain Fusion style there.
+
+
+## Debian package
+
+The `debian/` folder builds a package for Debian testing. It depends on
+PyQt6 only, and installs the `hike` command, a desktop entry, the icon and
+manual pages in English and French.
+
+The simplest way to build it is the Docker wrapper `tools/docker.sh`:
+
+```sh
+tools/docker.sh deb
+sudo apt install ./dist/hike_*_all.deb
+```
+
+Then start Hike from the desktop menu, or with `hike`. See `man hike`.
+
+
+## Development
+
+Tests use pytest and pytest-qt, without display:
+
+```sh
+sudo apt install python3-pytest python3-pytestqt
+python3 -m pytest tests                    # default binding
+HIKE_QT_API=pyqt5 python3 -m pytest tests  # PyQt5
+```
+
+Code is checked with `ruff` (configuration in `pyproject.toml`). It is not
+packaged in every distribution: `tools/docker.sh lint` runs it.
+
+Functions and classes are documented with Doxygen comment blocks (`##`).
+
+Translations live in `src/hike/translations/`. Only the `.ts` sources are
+kept in git; `tools/docker.sh tr` updates them from the code and compiles
+the `.qm` files.
+
+
+## License
+
+Hike is free software under the GNU General Public License, version 3 or
+later. See [LICENSE](LICENSE).
+
+Map data © OpenStreetMap contributors, available under the Open Database
+License.
