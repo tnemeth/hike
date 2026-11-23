@@ -3,7 +3,17 @@
 import pytest
 
 from hike import geo
-from hike.track import STRAIGHT, Segment, Track, distance_metres, format_length
+from hike.track import (
+    FAILED,
+    OK,
+    PENDING,
+    ROUTED,
+    STRAIGHT,
+    Segment,
+    Track,
+    distance_metres,
+    format_length,
+)
 
 A = (45.0, 5.0)
 B = (45.0, 5.1)
@@ -218,3 +228,61 @@ def test_load():
 
     track.load([], [])
     assert len(track) == 0 and track.segments() == []
+
+    track.load([A, B], [(ROUTED, (A, B), PENDING)])
+    assert track.segments() == [Segment((A, B), ROUTED, PENDING)]
+
+
+##
+#  \brief Routed segments wait for their route; changes put them back in
+#         the queue, straight ones never wait.
+#
+def test_routed_segments_wait():
+    track = make_track(A, B)
+    assert track.segments()[0].status == OK
+    track.default_mode = ROUTED
+    track.append(C)
+    assert track.segments()[1] == Segment((B, C), ROUTED, PENDING)
+    assert track.pending_routes() == [(B, C)]
+    route = (B, (45.05, 5.12), C)
+    assert track.apply_route(B, C, route) == 1
+    assert track.segments()[1] == Segment(route, ROUTED, OK)
+    assert track.pending_routes() == []
+    assert track.length_metres() > distance_metres(A, B) + distance_metres(B, C)
+
+    track.insert(2, (45.05, 5.1))
+    assert [segment.status for segment in track.segments()] == [OK, PENDING, PENDING]
+    assert track.apply_route(A, C, route) == 0
+
+
+##
+#  \brief A missing route leaves a failed straight line; retry_failed()
+#         queues it again.
+#
+def test_failed_route_and_retry():
+    track = Track()
+    track.default_mode = ROUTED
+    track.append(A)
+    track.append(B)
+    calls = []
+    track.subscribe(lambda: calls.append(1))
+    track.apply_route(A, B, None)
+    assert track.segments() == [Segment((A, B), ROUTED, FAILED)]
+    assert calls == [1]
+    assert track.retry_failed() == 1
+    assert track.segments()[0].status == PENDING
+    assert track.retry_failed() == 0
+
+
+##
+#  \brief set_mode() switches one segment (F23).
+#
+def test_set_mode():
+    track = make_track(A, B, C)
+    assert track.set_mode(1, ROUTED)
+    assert track.segments()[1] == Segment((B, C), ROUTED, PENDING)
+    assert not track.set_mode(1, ROUTED)
+    assert track.set_mode(1, STRAIGHT)
+    assert track.segments()[1] == Segment((B, C))
+    with pytest.raises(IndexError):
+        track.set_mode(2, ROUTED)

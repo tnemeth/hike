@@ -2,9 +2,12 @@
 # to F19).
 #
 # Waypoints are stored as (lat, lon) in degrees. Each segment holds its own
-# geometry, a list of (lat, lon) points from one waypoint to the next. For
-# now every segment is a straight line; routing (lot 5) will replace the
-# geometry of routed segments.
+# geometry, a list of (lat, lon) points from one waypoint to the next.
+#
+# A straight segment is a line between its waypoints. A routed segment
+# follows the map's paths (F20); its route is computed in the background
+# (hike.router): the segment waits as a straight line ("pending") until
+# apply_route() gives its geometry, or marks it "failed" (F22).
 #
 # This module does not use Qt, so it can be tested without a display (N7).
 
@@ -13,8 +16,14 @@ from dataclasses import dataclass
 
 from hike import geo
 
-# Segment modes (F23). Only straight lines exist until routing is added.
+# Segment modes (F23).
 STRAIGHT = "straight"
+ROUTED = "routed"
+
+# Segment statuses. A straight segment is always OK.
+OK = "ok"
+PENDING = "pending"
+FAILED = "failed"
 
 # Mean Earth radius, metres (IUGG).
 EARTH_RADIUS = 6371008.8
@@ -29,8 +38,11 @@ EARTH_RADIUS = 6371008.8
 class Segment:
     ## Points from the start waypoint to the end waypoint, as (lat, lon).
     geometry: tuple
-    ## Segment mode, e.g. STRAIGHT.
+    ## Segment mode: STRAIGHT or ROUTED.
     mode: str = STRAIGHT
+    ## Route status: OK, PENDING (waiting for its route) or FAILED (no
+    #  route found, shown as a straight line).
+    status: str = OK
 
 
 ##
@@ -96,6 +108,8 @@ class Track:
         self._points = []
         self._segments = []
         self._listeners = []
+        ## Mode of the segments added by append(): STRAIGHT or ROUTED.
+        self.default_mode = STRAIGHT
 
     # ----------------------------------------------------------------- state
 
@@ -172,15 +186,16 @@ class Track:
     #       lines.
     #
     # @param points         waypoints, list of (lat, lon)
-    # @param segments       list of (mode, geometry); geometry is a sequence
-    #                       of (lat, lon) from one waypoint to the next
+    # @param segments       list of (mode, geometry) or (mode, geometry,
+    #                       status); geometry is a sequence of (lat, lon)
+    #                       from one waypoint to the next
     #
     def load(self, points, segments):
         points = [_as_point(point) for point in points]
-        built = [
-            Segment(tuple(_as_point(point) for point in geometry), mode)
-            for mode, geometry in segments
-        ]
+        built = []
+        for mode, geometry, *status in segments:
+            geometry = tuple(_as_point(point) for point in geometry)
+            built.append(Segment(geometry, mode, status[0] if status else OK))
         expected = max(0, len(points) - 1)
         if len(built) != expected or any(
             len(segment.geometry) < 2
@@ -206,7 +221,7 @@ class Track:
     def append(self, point):
         point = _as_point(point)
         if self._points:
-            self._segments.append(self._make_segment(self._points[-1], point, STRAIGHT))
+            self._segments.append(self._make_segment(self._points[-1], point, self.default_mode))
         self._points.append(point)
         self._notify()
 
@@ -273,6 +288,89 @@ class Track:
         self._segments = []
         self._notify()
 
+    # --------------------------------------------------------------- routing
+
+    ##
+    #  \brief Change the mode of a segment (F23).
+    #
+    #       A segment switched to ROUTED waits for its route.
+    #
+    # @param index          segment index, [0, len(segments) - 1]
+    # @param mode           STRAIGHT or ROUTED
+    # @return               True when the mode changed
+    #
+    def set_mode(self, index, mode):
+        if not 0 <= index < len(self._segments):
+            raise IndexError(f"no segment at index {index}")
+        if self._segments[index].mode == mode:
+            return False
+        self._segments[index] = self._make_segment(
+            self._points[index], self._points[index + 1], mode
+        )
+        self._notify()
+        return True
+
+    ##
+    #  \brief Return the waypoint pairs of the segments waiting for a route.
+    #
+    # @return               list of ((lat, lon), (lat, lon)), without
+    #                       duplicates, in track order
+    #
+    def pending_routes(self):
+        keys = []
+        for index, segment in enumerate(self._segments):
+            key = (self._points[index], self._points[index + 1])
+            if segment.status == PENDING and key not in keys:
+                keys.append(key)
+        return keys
+
+    ##
+    #  \brief Give its route to every pending segment joining two waypoints.
+    #
+    #       Not an undoable operation: it completes the change that made the
+    #       segment pending.
+    #
+    # @param a              start waypoint (lat, lon)
+    # @param b              end waypoint (lat, lon)
+    # @param geometry       route from a to b, as (lat, lon); None marks the
+    #                       segments FAILED (straight line)
+    # @return               number of segments updated
+    #
+    def apply_route(self, a, b, geometry):
+        a, b = _as_point(a), _as_point(b)
+        if geometry is not None:
+            geometry = tuple(_as_point(point) for point in geometry)
+            segment = Segment(geometry, ROUTED, OK)
+        else:
+            segment = Segment((a, b), ROUTED, FAILED)
+        count = 0
+        for index, current in enumerate(self._segments):
+            if (
+                current.status == PENDING
+                and self._points[index] == a
+                and self._points[index + 1] == b
+            ):
+                self._segments[index] = segment
+                count += 1
+        if count:
+            self._notify()
+        return count
+
+    ##
+    #  \brief Put the failed segments back in the queue.
+    #
+    # @return               number of segments retried
+    #
+    def retry_failed(self):
+        count = 0
+        for index, segment in enumerate(self._segments):
+            if segment.status == FAILED:
+                self._segments[index] = Segment(segment.geometry, segment.mode, PENDING)
+                count += 1
+        if count:
+            self._notify()
+        return count
+
     # ------------------------------------------------------------- searching
 
     ##
@@ -319,13 +417,16 @@ class Track:
     ##
     #  \brief Build the segment joining two waypoints.
     #
+    #       A routed segment starts as a straight line waiting for its
+    #       route.
+    #
     # @param a              start waypoint (lat, lon)
     # @param b              end waypoint (lat, lon)
     # @param mode           segment mode
     # @return               Segment
     #
     def _make_segment(self, a, b, mode):
-        return Segment((a, b), mode)
+        return Segment((a, b), mode, PENDING if mode == ROUTED else OK)
 
     ##
     #  \brief Recompute one segment from its waypoints, keeping its mode.
