@@ -14,6 +14,9 @@ dependencies = [
     "numpy",
 ]
 
+[project.scripts]
+hike = "hike.__main__:main"
+
 [project.optional-dependencies]
 # One Qt binding is required: PyQt6 is preferred, PyQt5 is the fallback.
 qt6 = ["PyQt6"]
