@@ -1,0 +1,114 @@
+.TH HIKE 1 "November 2026" "hike 0.1.0" "User Commands"
+.SH NAME
+hike \- draw hiking tracks on an OpenStreetMap map and export them as GPX
+.SH SYNOPSIS
+.B hike
+.RB [ \-\-lang
+.IR CODE ]
+.RB [ \-\-qt\-api
+.IR API ]
+.br
+.B hike
+.B \-\-help
+.SH DESCRIPTION
+.B hike
+is a desktop application to prepare hikes.
+It shows an OpenStreetMap map, lets you draw a track on it, and exports
+the track as a GPX file for a GPS device or a phone.
+.SS Map
+The map is downloaded from the OpenStreetMap tile servers and kept in a
+disk cache.
+It can be moved with the mouse and zoomed with the wheel or the toolbar
+buttons.
+The toolbar search field finds places by name (Nominatim), and
+.B View \(-> Go to coordinates
+moves to a latitude and longitude.
+The current view can be saved as the start position, for the
+application or for the current project.
+.SS Drawing a track
+In
+.B Draw track
+mode, each click adds a waypoint.
+A waypoint is moved by dragging it, and deleted with a right click.
+Dragging a segment inserts a new waypoint in it.
+Every change can be undone and redone.
+The status bar shows the length of the track.
+.PP
+With
+.B Follow paths
+enabled, new segments follow the paths and roads of the map instead of
+straight lines.
+The routes are computed locally from OpenStreetMap data downloaded from
+the Overpass API, in the background.
+A right click on a segment switches it between a straight line and the
+paths.
+Routes that failed, for instance while offline, can be computed again
+with
+.BR "Edit \(-> Retry failed routes" .
+.SS Scanned map image
+A scanned or photographed map can be opened beside the map
+.RB ( "File \(-> Open image" ).
+It is calibrated with pairs of points: one on the image, the same place
+on the map.
+The image can also be moved, rotated and scaled with handles.
+Once calibrated, it is merged with the map, above or below it, with an
+adjustable opacity, to draw the track over the paths of the image.
+An advanced mode retouches the image itself.
+Calibration points are never part of the track or of the GPX file.
+.SS Projects
+A project is a folder holding the track, a copy of the image, its
+calibration, the start position and the map data cached for the
+project, so that it can be opened again offline.
+.B File \(-> Export GPX
+writes the track as a GPX file.
+.SH OPTIONS
+.TP
+.BI \-\-lang " CODE"
+Interface language, such as
+.B fr
+or
+.BR en .
+The default is the language of the system locale; English is used when
+no translation exists.
+.TP
+.BI \-\-qt\-api " API"
+Qt binding to use:
+.B pyqt6
+or
+.BR pyqt5 .
+By default, PyQt5 is tried first in a Plasma 5 session, where only Qt 5
+applications get the desktop theme, and PyQt6 first elsewhere.
+.TP
+.B \-\-help
+Show a short help and exit.
+.SH ENVIRONMENT
+.TP
+.B HIKE_QT_API
+Same as
+.BR \-\-qt\-api ;
+the option wins when both are given.
+.TP
+.B KDE_SESSION_VERSION
+When it is
+.B 5
+and no binding is forced, PyQt5 is tried first.
+.SH FILES
+.TP
+.I ~/.config/Hike/Hike.conf
+Application settings, such as the start position.
+.TP
+.I project.json
+Description of a project, in its folder.
+.SH SIGNALS
+The first
+.B SIGINT
+(Ctrl-C in the terminal) closes the window as its close button does,
+asking about unsaved changes.
+A second one stops the application at once.
+.SH NOTES
+Map data \(co OpenStreetMap contributors, available under the Open
+Database License.
+.SH SEE ALSO
+.UR https://www.openstreetmap.org/
+OpenStreetMap
+.UE

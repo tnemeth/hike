@@ -1,0 +1,119 @@
+.TH HIKE 1 "novembre 2026" "hike 0.1.0" "Commandes utilisateur"
+.SH NOM
+hike \- tracer des randonnées sur une carte OpenStreetMap et les exporter en GPX
+.SH SYNOPSIS
+.B hike
+.RB [ \-\-lang
+.IR CODE ]
+.RB [ \-\-qt\-api
+.IR LIAISON ]
+.br
+.B hike
+.B \-\-help
+.SH DESCRIPTION
+.B hike
+est une application de bureau pour préparer des randonnées.
+Elle affiche une carte OpenStreetMap, permet d'y dessiner une trace, et
+exporte la trace en fichier GPX pour un GPS ou un téléphone.
+.SS Carte
+La carte est téléchargée depuis les serveurs de tuiles d'OpenStreetMap
+et gardée dans un cache sur le disque.
+Elle se déplace à la souris et se zoome avec la molette ou les boutons
+de la barre d'outils.
+Le champ de recherche de la barre d'outils trouve un lieu par son nom
+(Nominatim), et
+.B Affichage \(-> Aller aux coordonnées
+va à une latitude et une longitude.
+La vue courante peut être enregistrée comme position de départ, pour
+l'application ou pour le projet ouvert.
+.SS Dessiner une trace
+En mode
+.BR "Dessiner la trace" ,
+chaque clic ajoute un point.
+Un point se déplace en le faisant glisser, et se supprime d'un clic
+droit.
+Faire glisser un segment y insère un nouveau point.
+Chaque modification peut être annulée et rétablie.
+La barre d'état affiche la longueur de la trace.
+.PP
+Avec
+.BR "Suivre les chemins" ,
+les nouveaux segments suivent les chemins et les routes de la carte, au
+lieu de lignes droites.
+Les itinéraires sont calculés sur place, en tâche de fond, à partir des
+données OpenStreetMap téléchargées depuis l'API Overpass.
+Un clic droit sur un segment le fait passer de la ligne droite aux
+chemins, et inversement.
+Les itinéraires en échec, par exemple hors connexion, peuvent être
+recalculés avec
+.BR "Édition \(-> Relancer les itinéraires en échec" .
+.SS Image d'une carte
+Une carte numérisée ou photographiée s'ouvre à côté de la carte
+.RB ( "Fichier \(-> Ouvrir une image" ).
+Elle se cale avec des paires de points : un point sur l'image, le même
+lieu sur la carte.
+L'image peut aussi être déplacée, tournée et mise à l'échelle avec des
+poignées.
+Une fois calée, elle est fusionnée avec la carte, au-dessus ou
+au-dessous, avec une opacité réglable, pour dessiner la trace sur les
+chemins de l'image.
+Un mode avancé permet de retoucher l'image elle-même.
+Les points de calage ne font jamais partie de la trace ni du fichier GPX.
+.SS Projets
+Un projet est un dossier qui contient la trace, une copie de l'image, son
+calage, la position de départ et les données de carte mises en cache pour
+le projet. Il peut ainsi être rouvert hors connexion.
+.B Fichier \(-> Exporter en GPX
+écrit la trace dans un fichier GPX.
+.SH OPTIONS
+.TP
+.BI \-\-lang " CODE"
+Langue de l'interface, par exemple
+.B fr
+ou
+.BR en .
+Par défaut, la langue de la locale du système ; l'anglais est utilisé
+quand il n'existe pas de traduction.
+.TP
+.BI \-\-qt\-api " LIAISON"
+Liaison Qt à utiliser :
+.B pyqt6
+ou
+.BR pyqt5 .
+Par défaut, PyQt5 est essayée d'abord dans une session Plasma 5, où
+seules les applications Qt 5 reçoivent le thème du bureau, et PyQt6
+d'abord ailleurs.
+.TP
+.B \-\-help
+Affiche une aide courte et quitte.
+.SH ENVIRONNEMENT
+.TP
+.B HIKE_QT_API
+Comme
+.BR \-\-qt\-api ;
+l'option l'emporte quand les deux sont données.
+.TP
+.B KDE_SESSION_VERSION
+Si elle vaut
+.B 5
+et qu'aucune liaison n'est imposée, PyQt5 est essayée d'abord.
+.SH FICHIERS
+.TP
+.I ~/.config/Hike/Hike.conf
+Réglages de l'application, comme la position de départ.
+.TP
+.I project.json
+Description d'un projet, dans son dossier.
+.SH SIGNAUX
+Le premier
+.B SIGINT
+(Ctrl-C dans le terminal) ferme la fenêtre comme son bouton de
+fermeture, avec la question sur les changements non enregistrés.
+Le second arrête l'application immédiatement.
+.SH NOTES
+Données cartographiques \(co les contributeurs d'OpenStreetMap,
+disponibles sous la licence Open Database License.
+.SH VOIR AUSSI
+.UR https://www.openstreetmap.org/
+OpenStreetMap
+.UE
