@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Hike
+GenericName=Hiking track editor
+GenericName[fr]=Éditeur de traces de randonnée
+Comment=Draw a hiking track on an OpenStreetMap map and export it as GPX
+Comment[fr]=Tracer une randonnée sur une carte OpenStreetMap et l'exporter en GPX
+Exec=hike
+Icon=hike
+Terminal=false
+Categories=Utility;Maps;
+Keywords=hiking;GPX;map;track;OpenStreetMap;
+Keywords[fr]=randonnée;GPX;carte;trace;OpenStreetMap;
+StartupWMClass=hike
