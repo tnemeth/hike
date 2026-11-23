@@ -109,9 +109,10 @@ class _TileJob(QtCore.QRunnable):
         if not loader._still_wanted(self._key):
             loader._job_done.emit(self._key, None, "")
             return
+        cache = loader._current_cache()
         try:
             data = loader._fetch(*self._key)
-            loader.cache.put(*self._key, data)
+            cache.put(*self._key, data)
             loader._job_done.emit(self._key, data, "")
         except Exception as error:  # noqa: BLE001 - reported to the GUI
             loader._job_done.emit(self._key, None, str(error) or type(error).__name__)
@@ -166,6 +167,19 @@ class TileLoader(QtCore.QObject):
         return self.cache.get(zoom, x, y)
 
     ##
+    #  \brief Store the next downloads in another cache (project change, D8).
+    #
+    #       Downloads already running finish in the previous cache. Failed
+    #       tiles may be requested again.
+    #
+    # @param cache          new TileCache
+    #
+    def set_cache(self, cache):
+        with self._lock:
+            self.cache = cache
+            self._failed.clear()
+
+    ##
     #  \brief Declare the tiles currently needed by the view.
     #
     #       Queued downloads of tiles outside this set are skipped.
@@ -212,6 +226,15 @@ class TileLoader(QtCore.QObject):
         self.set_wanted(())
         self._pool.clear()
         self._pool.waitForDone(timeout_ms)
+
+    ##
+    #  \brief Return the cache receiving downloads (worker thread).
+    #
+    # @return               current TileCache
+    #
+    def _current_cache(self):
+        with self._lock:
+            return self.cache
 
     ##
     #  \brief Tell whether a queued tile is still needed (worker thread).
