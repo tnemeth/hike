@@ -14,9 +14,16 @@ WHEEL_ROTATION = 0.5
 ##
 #  \brief Dock widget editing the calibration of the underlay image.
 #
+#       It lists the control point pairs and holds the preview, merge,
+#       stacking and advanced retouch controls. The widgets follow the
+#       underlay's changed signal.
+#
 class ImagePanel(QtWidgets.QDockWidget):
     ##
     #  \brief Build the panel.
+    #
+    #       Wires the widgets to the underlay setters, installs the wheel
+    #       handler on the map view and fills the widgets once.
     #
     # @param underlay       UnderlayImage to control
     # @param map_view       MapView showing the merged image
@@ -155,6 +162,10 @@ class ImagePanel(QtWidgets.QDockWidget):
     ##
     #  \brief Update every widget from the underlay state.
     #
+    #       Sets check states, enables controls, rebuilds the pair list and
+    #       the fit text. The scale and rotation fields are set with their
+    #       signals blocked, so that no retouch is applied.
+    #
     def refresh(self):
         underlay = self._underlay
         loaded = underlay.has_image()
@@ -199,6 +210,10 @@ class ImagePanel(QtWidgets.QDockWidget):
     ##
     #  \brief Describe the current calibration fit.
     #
+    #       Gives the pair count, the fit kind (similarity for two pairs, affine
+    #       above) and the residual in metres, or what is missing. It warns when
+    #       a manual retouch would be lost by changing the pairs.
+    #
     # @return               text for the fit label
     #
     def _fit_text(self):
@@ -221,11 +236,16 @@ class ImagePanel(QtWidgets.QDockWidget):
     ##
     #  \brief Apply the scale and rotation fields to the image.
     #
+    #       The underlay keeps the image centre in place and ignores the call
+    #       when no retouch is allowed.
+    #
     def _apply_scale_rotation(self):
         self._underlay.set_scale_rotation(self.scale_box.value(), self.rotation_box.value())
 
     ##
     #  \brief Remove the pair selected in the list.
+    #
+    #       Does nothing without a selection. The list row is the pair index.
     #
     def _remove_selected_pair(self):
         row = self.pair_list.currentRow()
@@ -233,8 +253,11 @@ class ImagePanel(QtWidgets.QDockWidget):
             self._underlay.remove_pair(row)
 
     ##
-    #  \brief Scale or rotate the merged image with the wheel ("advanced"
-    #         mode).
+    #  \brief Scale or rotate the merged image with the wheel ("advanced" mode).
+    #
+    #       Ctrl + wheel scales and Shift + wheel rotates, around the cursor.
+    #       Other wheel events, or when no retouch is allowed, are left to the
+    #       map for zooming.
     #
     # @param steps          wheel notches (positive: away from the user)
     # @param modifiers      keyboard modifiers held

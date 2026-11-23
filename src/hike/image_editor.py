@@ -12,12 +12,17 @@ Qt = QtCore.Qt
 ##
 #  \brief Drag moving the image.
 #
+#       Each cursor move translates the image by the offset since the last
+#       position, in world coordinates.
+#
 class _MoveGesture:
     ## Cursor shown while dragging (see MapView.press_handler).
     cursor = Qt.CursorShape.ClosedHandCursor
 
     ##
     #  \brief Start the drag.
+    #
+    #       Remembers the press point as the reference for the first move.
     #
     # @param underlay       UnderlayImage moved
     # @param x              world abscissa of the press
@@ -30,6 +35,10 @@ class _MoveGesture:
     ##
     #  \brief Move the image along with the cursor.
     #
+    #       Translates the underlay by the offset since the last point, which
+    #       marks its transform as manually retouched. The point becomes the
+    #       new reference.
+    #
     # @param x              world abscissa of the cursor
     # @param y              world ordinate of the cursor
     #
@@ -40,6 +49,8 @@ class _MoveGesture:
     ##
     #  \brief End the drag.
     #
+    #       Does nothing: every move is already applied to the image.
+    #
     def release(self):
         pass
 
@@ -47,9 +58,14 @@ class _MoveGesture:
 ##
 #  \brief Mouse gestures retouching the merged image.
 #
+#       The map view calls press() and hover() with world coordinates. A press
+#       on a retouchable image returns a move gesture; elsewhere the map pans.
+#
 class ImageEditor:
     ##
     #  \brief Create the editor.
+    #
+    #       Only keeps the underlay; the editor holds no gesture state itself.
     #
     # @param underlay       UnderlayImage to retouch
     #
@@ -58,6 +74,9 @@ class ImageEditor:
 
     ##
     #  \brief Tell whether a world point would start a retouch.
+    #
+    #       The image must be merged in advanced mode with a transform, shown
+    #       on the map, and contain the point.
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -71,6 +90,9 @@ class ImageEditor:
     ##
     #  \brief Take a left-button press on the image.
     #
+    #       A press outside a retouchable image is declined, so the map view
+    #       pans as usual.
+    #
     # @param x              world abscissa of the press
     # @param y              world ordinate of the press
     # @return               gesture moving the image, or None to let the
@@ -83,6 +105,8 @@ class ImageEditor:
 
     ##
     #  \brief Return the cursor to show over a world point.
+    #
+    #       Uses the same test as a press, so the open hand announces a drag.
     #
     # @param x              world abscissa of the cursor
     # @param y              world ordinate of the cursor

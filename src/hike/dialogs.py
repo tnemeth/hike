@@ -7,11 +7,17 @@ from hike.qt import QtWidgets
 ##
 #  \brief Dialog asking for coordinates and a zoom level (requirement F3).
 #
+#       Spin boxes limit the latitude to the Web Mercator range, the longitude
+#       to [-180, 180] and the zoom to the levels the map supports.
+#
 class GoToDialog(QtWidgets.QDialog):
     ##
     #  \brief Build the dialog, pre-filled with the current view.
     #
-    # @param lat            initial latitude, degrees
+    #       Coordinates show six decimals with a degree suffix. OK accepts the
+    #       dialog and Cancel rejects it.
+    #
+    # @param lat           initial latitude, degrees
     # @param lon            initial longitude, degrees
     # @param zoom           initial zoom level, [geo.MIN_ZOOM, geo.MAX_ZOOM]
     # @param parent         parent widget
@@ -53,6 +59,9 @@ class GoToDialog(QtWidgets.QDialog):
     ##
     #  \brief Return the values entered.
     #
+    #       Reads the spin boxes as they are; the caller checks whether the
+    #       dialog was accepted.
+    #
     # @return               (lat, lon, zoom)
     #
     def values(self):
@@ -60,17 +69,20 @@ class GoToDialog(QtWidgets.QDialog):
 
 
 ##
-#  \brief File dialog choosing where to export the GPX file, with an
-#         "Include waypoints" option (requirement F25).
+#  \brief File dialog choosing where to export the GPX file (requirement F25).
 #
-#       The Qt dialog is used instead of the native one, so that the option
-#       can be added below the file list.
+#       It adds an "Include waypoints" option. The Qt dialog is used instead
+#       of the native one, so that the option can be added below the file list.
 #
 class GpxFileDialog(QtWidgets.QFileDialog):
     ##
     #  \brief Build the dialog.
     #
-    # @param path           proposed file path
+    #       It saves files filtered on *.gpx, adds the .gpx suffix when missing
+    #       and preselects the proposed path. The checkbox goes on a new row
+    #       of the dialog's grid layout.
+    #
+    # @param path          proposed file path
     # @param waypoints      initial state of the "Include waypoints" option
     # @param parent         parent widget
     #
@@ -95,7 +107,9 @@ class GpxFileDialog(QtWidgets.QFileDialog):
     ##
     #  \brief Return the chosen file.
     #
-    # @return               path (str), empty when none is selected
+    #       Only the first selected file counts; the dialog selects a single one.
+    #
+    # @return              path (str), empty when none is selected
     #
     def path(self):
         files = self.selectedFiles()
@@ -104,7 +118,9 @@ class GpxFileDialog(QtWidgets.QFileDialog):
     ##
     #  \brief Tell whether the waypoints are to be exported.
     #
-    # @return               True when "Include waypoints" is checked
+    #       Reads the state of the "Include waypoints" checkbox.
+    #
+    # @return              True when "Include waypoints" is checked
     #
     def include_waypoints(self):
         return self.waypoints_box.isChecked()

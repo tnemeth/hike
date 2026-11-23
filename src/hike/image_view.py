@@ -20,8 +20,11 @@ PAN_MARGIN = 1.0
 
 
 ##
-#  \brief Image view: pan by dragging, zoom with the wheel, click to pick
-#         an image point.
+#  \brief Image view: pan by dragging, zoom with the wheel, click to pick a point.
+#
+#       The scene is in image pixels, with a margin of one image size around
+#       the image for panning. Numbered markers show the image points of the
+#       pairs and of the pending pair.
 #
 class ImageView(QtWidgets.QGraphicsView):
     ## Emitted with the image point (u, v), in pixels, of a left click
@@ -33,6 +36,11 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Create the view.
+    #
+    #       Scroll bars are hidden and the view zooms without anchor, as the
+    #       wheel handler keeps the cursor point itself. It follows the
+    #       underlay's image_changed and changed signals, and shows the current
+    #       image at once.
     #
     # @param underlay       UnderlayImage providing the image and its pairs
     # @param parent         parent widget
@@ -68,6 +76,8 @@ class ImageView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the zoom relative to the scale fitting the image.
     #
+    #       Divides the current view scale by the scale set by the last fit().
+    #
     # @return               zoom, [MIN_ZOOM, MAX_ZOOM]; 1.0 shows the whole
     #                       image
     #
@@ -77,6 +87,8 @@ class ImageView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the marker items.
     #
+    #       Returns a copy of the list: pairs first, then the pending point.
+    #
     # @return               list of QGraphicsPathItem
     #
     def marker_items(self):
@@ -84,6 +96,9 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Convert a viewport point to image pixels.
+    #
+    #       Uses the inverse of the viewport transform, which includes both
+    #       the zoom and the scroll offset.
     #
     # @param pos            QPointF in viewport pixels
     # @return               QPointF in image pixels
@@ -94,6 +109,10 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Show the whole image.
+    #
+    #       Scales the image to fit the viewport and centres it; this scale
+    #       becomes zoom 1.0. While the view is hidden or has no size, the fit
+    #       is deferred to the next show or resize.
     #
     def fit(self):
         if self._item is None:
@@ -114,6 +133,9 @@ class ImageView(QtWidgets.QGraphicsView):
     ##
     #  \brief Start a drag on left-button press.
     #
+    #       Only records the press point: the move decides later whether it is
+    #       a drag or a click. Other buttons go to the base class.
+    #
     # @param event          mouse event
     #
     def mousePressEvent(self, event):
@@ -127,6 +149,10 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Pan the image while dragging.
+    #
+    #       The press becomes a drag once the cursor moves CLICK_TOLERANCE
+    #       pixels (Manhattan distance); the cursor then shows a closed hand.
+    #       Panning moves the hidden scroll bars by the cursor offset.
     #
     # @param event          mouse event
     #
@@ -152,6 +178,9 @@ class ImageView(QtWidgets.QGraphicsView):
     ##
     #  \brief End a drag, or report a click.
     #
+    #       A left release without drag emits ctrl_clicked when Ctrl is held,
+    #       clicked otherwise, with the image point. The cursor is then reset.
+    #
     # @param event          mouse event
     #
     def mouseReleaseEvent(self, event):
@@ -172,6 +201,10 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Zoom with the mouse wheel, around the cursor.
+    #
+    #       Wheel deltas add up until a full notch, so touchpads work too. Each
+    #       notch zooms by ZOOM_STEP, clamped to [MIN_ZOOM, MAX_ZOOM]. The
+    #       view then scrolls so the image point under the cursor stays there.
     #
     # @param event          wheel event
     #
@@ -198,6 +231,9 @@ class ImageView(QtWidgets.QGraphicsView):
     ##
     #  \brief Fit the image once the view gets a size.
     #
+    #       Only applies a fit deferred while the view had no size; later
+    #       resizes keep the current zoom.
+    #
     # @param event          resize event
     #
     def resizeEvent(self, event):
@@ -207,6 +243,9 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Fit the image when the view is shown for the first time.
+    #
+    #       Applies a fit deferred while the view was hidden, as a hidden view
+    #       has no meaningful size.
     #
     # @param event          show event
     #
@@ -219,6 +258,9 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Show the new image of the underlay, or none.
+    #
+    #       Replaces the pixmap item, sets the scene rectangle with its panning
+    #       margin, fits the image and recreates the markers.
     #
     def _on_image_changed(self):
         scene = self.scene()
@@ -238,8 +280,10 @@ class ImageView(QtWidgets.QGraphicsView):
         self._refresh_markers()
 
     ##
-    #  \brief Show a cross while an image click is expected, the default
-    #         cursor otherwise.
+    #  \brief Show a cross while an image click is expected, else the default cursor.
+    #
+    #       Leaves the closed hand alone during a drag; the release calls this
+    #       again.
     #
     def _update_cursor(self):
         if self._dragged:
@@ -251,6 +295,9 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Recreate the markers of the pairs and of the pending point.
+    #
+    #       Markers are labelled 1', 2', ... in pair order; the pending point
+    #       takes the next number. No marker is shown without an image.
     #
     def _refresh_markers(self):
         scene = self.scene()
@@ -268,6 +315,9 @@ class ImageView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Add one marker.
+    #
+    #       The marker is a labelled cross that keeps its size whatever the
+    #       zoom.
     #
     # @param label          marker text
     # @param u              image abscissa, pixels

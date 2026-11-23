@@ -47,6 +47,10 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Create the view.
     #
+    #       Starts at zoom 2 on the centre of the world, without scroll bars
+    #       and with mouse tracking for the cursor position. It adds the OSM
+    #       attribution label and listens to the loader's tile_ready signal.
+    #
     # @param tile_loader    TileLoader providing the tiles
     # @param parent         parent widget
     #
@@ -104,7 +108,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the current zoom level.
     #
-    # @return               zoom level, [geo.MIN_ZOOM, geo.MAX_ZOOM]
+    #       The level is always an integer, as tiles exist only for whole levels.
+    #
+    # @return              zoom level, [geo.MIN_ZOOM, geo.MAX_ZOOM]
     #
     def zoom(self):
         return self._zoom
@@ -112,7 +118,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the geographic centre of the view.
     #
-    # @return               (lat, lon) in degrees
+    #       Converts the stored world centre with the Web Mercator projection.
+    #
+    # @return              (lat, lon) in degrees
     #
     def center(self):
         return geo.world_to_latlon(self._center.x(), self._center.y())
@@ -120,7 +128,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the world point at the centre of the view.
     #
-    # @return               QPointF in world coordinates
+    #       Returns a copy, so the caller cannot move the view by changing it.
+    #
+    # @return              QPointF in world coordinates
     #
     def center_world(self):
         return QtCore.QPointF(self._center)
@@ -128,7 +138,10 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Centre the view on a place, optionally changing the zoom.
     #
-    # @param lat            latitude in degrees, clamped to ±geo.MAX_LATITUDE
+    #       The centre is kept inside the map. The view is updated and emits
+    #       view_changed, plus zoom_changed when the level changes.
+    #
+    # @param lat           latitude in degrees, clamped to ±geo.MAX_LATITUDE
     # @param lon            longitude in degrees, [-180, 180]
     # @param zoom           new zoom level, [geo.MIN_ZOOM, geo.MAX_ZOOM];
     #                       None keeps the current one
@@ -142,6 +155,10 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Show a geographic rectangle as large as possible.
+    #
+    #       Centres the view on the rectangle and picks the zoom level that fits
+    #       it in the viewport. A rectangle of zero size, such as a single
+    #       point, gets the deepest zoom allowed.
     #
     # @param south          south latitude, degrees
     # @param west           west longitude, degrees
@@ -167,7 +184,11 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Change the zoom level, keeping a viewport point fixed.
     #
-    # @param zoom           new zoom level; clamped to the supported range
+    #       Does nothing when the clamped level is unchanged. Otherwise the
+    #       centre moves so the anchor keeps its place, then zoom_changed and
+    #       view_changed are emitted.
+    #
+    # @param zoom          new zoom level; clamped to the supported range
     # @param anchor         viewport point (QPointF) that keeps showing the
     #                       same place; None zooms around the view centre
     #
@@ -186,17 +207,24 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Zoom in by one level around the view centre.
     #
+    #       Has no effect at the deepest zoom level.
+    #
     def zoom_in(self):
         self.set_zoom(self._zoom + 1)
 
     ##
     #  \brief Zoom out by one level around the view centre.
     #
+    #       Has no effect at the widest zoom level.
+    #
     def zoom_out(self):
         self.set_zoom(self._zoom - 1)
 
     ##
     #  \brief Move the view by a number of screen pixels.
+    #
+    #       The pixels are converted to world units at the current zoom. The
+    #       centre stays inside the map, and view_changed is emitted.
     #
     # @param dx             horizontal move, pixels (positive: east)
     # @param dy             vertical move, pixels (positive: south)
@@ -221,13 +249,18 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the opacity of the map tiles.
     #
-    # @return               opacity, [0.0, 1.0]
+    #       This is the value last set, already clamped, shared by every tile.
+    #
+    # @return              opacity, [0.0, 1.0]
     #
     def map_opacity(self):
         return self._map_opacity
 
     ##
     #  \brief Return the world rectangle shown by the viewport.
+    #
+    #       Computed from the stored centre and zoom; it may extend beyond the
+    #       map near its edges.
     #
     # @return               (left, top, right, bottom) in world units
     #
@@ -237,7 +270,10 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Return the tiles held by the scene.
     #
-    # @return               set of (zoom, x, y) keys
+    #       Includes tiles of the previous zoom level kept under the current
+    #       ones, and tiles in the margin around the visible area.
+    #
+    # @return              set of (zoom, x, y) keys
     #
     def tile_keys(self):
         return set(self._tiles)
@@ -268,11 +304,11 @@ class MapView(QtWidgets.QGraphicsView):
         super().mousePressEvent(event)
 
     ##
-    #  \brief Drag (pan or gesture), update the hover cursor and report the
-    #         cursor position.
+    #  \brief Drag (pan or gesture), or update the hover cursor, then report the position.
     #
     #       A move shorter than CLICK_TOLERANCE pixels from the press does
-    #       not start a drag, so a slightly shaky click stays a click.
+    #       not start a drag, so a slightly shaky click stays a click. Every
+    #       move emits cursor_moved with the (lat, lon) under the cursor.
     #
     # @param event          mouse event
     #
@@ -301,6 +337,10 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief End a drag or a gesture, or report a click, on button release.
+    #
+    #       A left release without drag or gesture emits clicked; a right
+    #       release emits right_clicked. Both carry the world point. The hover
+    #       cursor is then restored.
     #
     # @param event          mouse event
     #
@@ -355,6 +395,10 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Pan with the arrow keys, zoom with "+" and "-".
     #
+    #       An arrow key moves the view by KEY_PAN_FRACTION of the viewport.
+    #       "=" also zooms in, as "+" shares its key on many layouts. Other keys
+    #       go to the base class.
+    #
     # @param event          key event
     #
     def keyPressEvent(self, event):
@@ -381,6 +425,8 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Keep the centre and refresh tiles when the view is resized.
     #
+    #       Also moves the attribution label back to the bottom-right corner.
+    #
     # @param event          resize event
     #
     def resizeEvent(self, event):
@@ -392,6 +438,9 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Store a new zoom level and announce it.
+    #
+    #       Emits zoom_changed only when the level really changes. The view
+    #       transform is not updated here; callers then call _apply_view().
     #
     # @param zoom           zoom level; clamped to the supported range
     #
@@ -424,6 +473,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Show the cursor asked by the hover_handler for a world point.
     #
+    #       Without a handler, or when it returns None, the default cursor is
+    #       restored.
+    #
     # @param world          QPointF in world coordinates
     #
     def _update_hover_cursor(self, world):
@@ -434,6 +486,9 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Set the viewport cursor.
+    #
+    #       The cursor is set on the viewport, not on the view, because the
+    #       viewport receives the mouse events.
     #
     # @param cursor         cursor shape or QCursor; None restores the
     #                       default cursor
@@ -447,6 +502,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Keep a world point inside the map.
     #
+    #       Each axis is clamped on its own, so the view centre never leaves
+    #       the map when panning or zooming.
+    #
     # @param point          QPointF in world coordinates
     # @return               QPointF limited to [0, TILE_SIZE] on both axes
     #
@@ -456,6 +514,8 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Return the centre of the viewport, in viewport pixels.
+    #
+    #       Half the viewport size, unrounded; it matches the stored world centre.
     #
     # @return               QPointF
     #
@@ -478,6 +538,9 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Return the world rectangle shown by the viewport.
+    #
+    #       Half the viewport size, in world units at the current zoom, on each
+    #       side of the stored centre.
     #
     # @return               (left, top, right, bottom) in world units
     #
@@ -529,6 +592,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Add a tile image to the scene.
     #
+    #       Data that does not decode is ignored. The pixmap is scaled to the
+    #       tile's world square, stacked by zoom and given the map opacity.
+    #
     # @param key            (zoom, x, y)
     # @param data           PNG data (bytes)
     #
@@ -550,6 +616,9 @@ class MapView(QtWidgets.QGraphicsView):
     ##
     #  \brief Show a downloaded tile if it is still useful.
     #
+    #       Tiles of another zoom level, or already shown, are dropped. Slot of
+    #       the loader's tile_ready signal.
+    #
     # @param zoom           zoom level of the tile
     # @param x              tile column
     # @param y              tile row
@@ -563,6 +632,9 @@ class MapView(QtWidgets.QGraphicsView):
 
     ##
     #  \brief Keep the attribution label in the bottom-right corner.
+    #
+    #       The label is a child of the viewport, so it stays fixed on screen
+    #       while the map pans.
     #
     def _place_attribution(self):
         label = self._attribution

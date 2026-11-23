@@ -29,6 +29,9 @@ MAP_MARKER_COLOR = "#1f77b4"
 ##
 #  \brief Create a numbered cross marker with a constant screen size.
 #
+#       The cross ignores the view transformations and uses a cosmetic pen,
+#       so it keeps its size at any zoom. The label is a child item.
+#
 # @param color          marker colour (any QColor specification)
 # @param label          text shown next to the cross
 # @return               QGraphicsPathItem, not yet in a scene
@@ -55,6 +58,8 @@ def make_marker(color, label):
 ##
 #  \brief Return the corners of an image, in pixels.
 #
+#       The origin is the top-left corner and v grows downwards.
+#
 # @param width          image width, pixels
 # @param height         image height, pixels
 # @return               list of four (u, v) tuples: top-left, top-right,
@@ -66,6 +71,9 @@ def _corner_pixels(width, height):
 
 ##
 #  \brief Convert a 2×3 transform to a QTransform.
+#
+#       QTransform uses row vectors, so the linear part is transposed and
+#       the last column becomes the translation.
 #
 # @param matrix         2×3 transform (image → world)
 # @return               QTransform
@@ -98,6 +106,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Create an empty underlay for a scene.
     #
+    #       No image is loaded. The image starts visible, above the tiles,
+    #       in edit mode, with the "advanced" mode off.
+    #
     # @param scene          QGraphicsScene of the map view
     # @param parent         parent QObject
     #
@@ -123,6 +134,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether an image is loaded.
     #
+    #       An image is loaded when its pixmap item exists in the scene.
+    #
     # @return               True when an image is loaded
     #
     def has_image(self):
@@ -130,6 +143,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Return the path of the loaded image.
+    #
+    #       The path may change after loading, see set_path().
     #
     # @return               Path, or None without image
     #
@@ -139,6 +154,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the loaded image.
     #
+    #       The pixmap is the one drawn on the map, not a copy.
+    #
     # @return               QPixmap, or None without image
     #
     def pixmap(self):
@@ -146,6 +163,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Return the image size.
+    #
+    #       The size is read from the pixmap of the loaded image.
     #
     # @return               (width, height) in pixels; (0, 0) without image
     #
@@ -158,6 +177,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the current transform (image → world).
     #
+    #       A copy is returned, so the caller may change it freely.
+    #
     # @return               copy of the 2×3 transform; None without image or
     #                       with fewer than two pairs
     #
@@ -165,7 +186,10 @@ class UnderlayImage(QtCore.QObject):
         return None if self._matrix is None else self._matrix.copy()
 
     ##
-    #  \brief Tell whether the transform comes from the pairs alone.
+    #  \brief Tell whether the transform was retouched by hand.
+    #
+    #       The flag is set by a manual retouch and cleared when the pairs
+    #       change, since the transform is then fitted again.
     #
     # @return               True when a manual retouch changed the fit
     #
@@ -175,6 +199,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether the image may be shown on the map.
     #
+    #       This is the user choice only; the image also needs the preview or
+    #       the merged mode to be drawn.
+    #
     # @return               True unless hidden by the user (View menu)
     #
     def is_visible(self):
@@ -182,6 +209,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether the image is currently drawn on the map.
+    #
+    #       The answer is the visibility of the scene item, as set by the last
+    #       update.
     #
     # @return               True when previewed or merged, visible and
     #                       calibrated
@@ -192,6 +222,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether the preview is on.
     #
+    #       The preview is turned off whenever the transform is removed.
+    #
     # @return               True when the preview is on
     #
     def is_preview(self):
@@ -199,6 +231,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether the image is merged with the map.
+    #
+    #       The merged mode is left whenever the transform is removed.
     #
     # @return               True when merged
     #
@@ -208,6 +242,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether the image is drawn above the map tiles.
     #
+    #       Above or below, the image always stays under the track.
+    #
     # @return               True above the tiles, False below them
     #
     def is_above(self):
@@ -215,6 +251,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether the "advanced" mode is on.
+    #
+    #       The mode alone does not allow a retouch, see can_retouch().
     #
     # @return               True when manual retouches are wanted
     #
@@ -224,6 +262,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether the pairs can be changed.
     #
+    #       Merging freezes the pairs; going back to edit mode frees them.
+    #
     # @return               True with an image, outside the merged mode
     #
     def can_edit_pairs(self):
@@ -231,6 +271,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether the image can be previewed or merged.
+    #
+    #       The transform may also come from a saved project, as is.
     #
     # @return               True when a transform is fitted (two pairs or
     #                       more)
@@ -241,6 +283,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether a manual retouch is allowed.
     #
+    #       The retouch methods check it and do nothing when it is False.
+    #
     # @return               True when merged, calibrated and in "advanced"
     #                       mode
     #
@@ -249,6 +293,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Return the control point pairs.
+    #
+    #       The list is a shallow copy, in entry order.
     #
     # @return               list of ((u, v), (x, y)) tuples: image pixel,
     #                       world point
@@ -259,6 +305,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the image point waiting for its map point.
     #
+    #       The point is set by the image click of a pair entry, and cleared
+    #       by the map click or a cancel.
+    #
     # @return               (u, v) image pixel, or None
     #
     def pending(self):
@@ -266,6 +315,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether a pair entry is in progress.
+    #
+    #       Merging or dropping the image also ends the entry.
     #
     # @return               True from begin_pair() until the map click or
     #                       a cancel
@@ -275,6 +326,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Tell whether the pair entry waits for its map click.
+    #
+    #       This is the second step of a pair entry, after is_picking().
     #
     # @return               True once the image point is chosen
     #
@@ -286,7 +339,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Load an image, in edit mode and without pairs.
     #
-    #       Any previous image and its pairs are dropped.
+    #       Any previous image and its pairs are dropped. The new image is
+    #       added to the scene hidden, until calibrated and previewed or merged.
+    #       Emits message, image_changed and changed.
     #
     # @param path           image file (PNG, JPEG…)
     # @return               True on success, False when the file is unreadable
@@ -343,6 +398,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Change the path of the loaded image, after a copy of the file.
     #
+    #       The image is not reloaded and no signal is emitted. Without image,
+    #       nothing happens.
+    #
     # @param path           new image file, same content
     #
     def set_path(self, path):
@@ -352,6 +410,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Remove the image, its pairs and its markers.
     #
+    #       The display choices are kept. Clears the hint message, then emits
+    #       image_changed and changed.
+    #
     def remove(self):
         self._discard()
         self.message.emit("")
@@ -360,6 +421,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Show or hide the image on the map.
+    #
+    #       The choice is kept across image loads. The scene item is updated
+    #       and changed is emitted.
     #
     # @param visible        True to show the image when previewed or merged
     #
@@ -374,7 +438,8 @@ class UnderlayImage(QtCore.QObject):
     #  \brief Turn the preview on or off.
     #
     #       The preview shows the calibrated image on the map while the
-    #       pairs stay editable. It needs two pairs.
+    #       pairs stay editable. It needs a transform, so a request without
+    #       one turns the preview off. Emits changed only on a real change.
     #
     # @param enabled        True to preview
     #
@@ -390,8 +455,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Merge the image with the map, or go back to edit mode.
     #
-    #       Merging needs two pairs, cancels a pair entry and freezes the
-    #       pairs.
+    #       Merging needs a transform, cancels a pair entry, freezes the
+    #       pairs and hides the markers. Emits changed only on a real change.
     #
     # @param merged         True to merge
     #
@@ -410,6 +475,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Draw the image above or below the map tiles.
     #
+    #       Only the Z value of the image item changes; the track stays on
+    #       top. Emits changed.
+    #
     # @param above          True to draw it above the tiles
     #
     def set_above(self, above):
@@ -420,6 +488,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Turn the "advanced" mode (manual retouches) on or off.
     #
+    #       The transform is not changed. Emits changed.
+    #
     # @param enabled        True to allow manual retouches when merged
     #
     def set_advanced(self, enabled):
@@ -428,6 +498,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Set the opacity of the image on the map.
+    #
+    #       The value is clamped to [0, 1]. Nothing happens without image,
+    #       and no signal is emitted.
     #
     # @param opacity        opacity, [0.0, 1.0]
     #
@@ -438,6 +511,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the opacity of the image on the map.
     #
+    #       The value is read from the scene item.
+    #
     # @return               opacity, [0.0, 1.0]; 1.0 without image
     #
     def opacity(self):
@@ -447,6 +522,10 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Replace the transform.
+    #
+    #       Ignored without image. Removing the transform also turns the
+    #       preview and the merged mode off. The item and the markers are
+    #       updated, then changed is emitted. The retouch flag is not touched.
     #
     # @param matrix         2×3 transform (image → world), invertible; None
     #                       removes it
@@ -465,6 +544,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Convert an image point to world coordinates.
     #
+    #       The current transform is applied; the image must be calibrated.
+    #
     # @param u              image abscissa, pixels
     # @param v              image ordinate, pixels
     # @return               (x, y) world coordinates
@@ -475,6 +556,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Convert a world point to image coordinates.
+    #
+    #       The inverse of the current transform is applied; the image must be
+    #       calibrated.
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -487,6 +571,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the world position of the image centre.
     #
+    #       The centre pixel goes through the current transform; the image
+    #       must be calibrated.
+    #
     # @return               (x, y) world coordinates
     #
     def center_world(self):
@@ -495,6 +582,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Return the world position of the image corners.
+    #
+    #       Each corner pixel goes through the current transform, so a rotated
+    #       or sheared image gives a general quadrilateral.
     #
     # @return               list of four (x, y) tuples: top-left, top-right,
     #                       bottom-right, bottom-left (image orientation);
@@ -509,6 +599,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether a world point lies on the calibrated image.
     #
+    #       The point is mapped back to image pixels, then checked against the
+    #       image bounds. Always False when not calibrated.
+    #
     # @param x              world abscissa
     # @param y              world ordinate
     # @return               True when the point is inside the image
@@ -521,6 +614,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Tell whether an image point lies on the image.
     #
+    #       The bounds are inclusive. Always False without image.
+    #
     # @param u              image abscissa, pixels
     # @param v              image ordinate, pixels
     # @return               True when the point is inside the image
@@ -531,6 +626,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Move the image (manual retouch).
+    #
+    #       The move is added to the translation of the transform. Ignored
+    #       when a retouch is not allowed.
     #
     # @param dx             horizontal move, world units
     # @param dy             vertical move, world units
@@ -543,8 +641,11 @@ class UnderlayImage(QtCore.QObject):
         self._retouch(matrix)
 
     ##
-    #  \brief Scale and rotate the image around a world point (manual
-    #         retouch).
+    #  \brief Scale and rotate the image around a world point.
+    #
+    #       This is a manual retouch: the similarity around the fixed point is
+    #       composed with the current transform. Ignored when a retouch is not
+    #       allowed, or with a factor not above 0.
     #
     # @param factor         scale factor (> 0)
     # @param angle          rotation in degrees, clockwise on screen
@@ -562,6 +663,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the scale and rotation of the image.
     #
+    #       The rotation comes from the decomposition of the transform. The
+    #       ground size of a pixel is taken at the latitude of the image centre.
+    #
     # @return               (metres per pixel at the image centre, rotation
     #                       in degrees); None when not calibrated
     #
@@ -573,10 +677,11 @@ class UnderlayImage(QtCore.QObject):
         return calibration.metres_per_pixel(self._matrix, center_y), angle
 
     ##
-    #  \brief Set the scale and rotation, keeping the image centre in place
-    #         (manual retouch).
+    #  \brief Set the scale and rotation, keeping the image centre in place.
     #
-    #       The shape (shear, aspect ratio) of an affine calibration is kept.
+    #       This is a manual retouch. The shape (shear, aspect ratio) of an
+    #       affine calibration is kept. Ignored when a retouch is not allowed,
+    #       or with a pixel size not above 0.
     #
     # @param metres_per_pixel   ground size of a pixel at the centre (> 0)
     # @param angle              rotation in degrees, clockwise on screen
@@ -597,6 +702,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Start the entry of a new pair: next click on the image.
+    #
+    #       Any pending image point is dropped. Emits a hint message and
+    #       changed. Refused without image or when merged.
     #
     # @return               True when the entry started
     #
@@ -628,7 +736,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Handle a click on the image view during a pair entry.
     #
-    #       A new click before the map click replaces the image point.
+    #       A new click before the map click replaces the image point. A click
+    #       outside the image is refused with a message.
     #
     # @param u              image abscissa of the click, pixels
     # @param v              image ordinate of the click, pixels
@@ -648,6 +757,10 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Handle a click on the map: end a pair entry in progress.
+    #
+    #       The pending image point and the click make a new pair, and the
+    #       transform is fitted again. Without an image point yet, only a
+    #       hint message is emitted.
     #
     # @param x              world abscissa of the click
     # @param y              world ordinate of the click
@@ -670,6 +783,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Cancel a pair entry in progress.
     #
+    #       The pending image point is dropped and the hint is reset. Does
+    #       nothing when no entry is in progress.
+    #
     def cancel_pair(self):
         if not self._armed:
             return
@@ -682,6 +798,9 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Remove one pair.
     #
+    #       The transform is fitted again from the other pairs. Ignored when
+    #       the pairs are frozen or the index is out of range.
+    #
     # @param index          pair index, [0, len(pairs) - 1]
     #
     def remove_pair(self, index):
@@ -693,6 +812,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Remove every pair.
     #
+    #       This also removes the transform. Ignored when the pairs are frozen.
+    #
     def clear_pairs(self):
         if not self.can_edit_pairs():
             return
@@ -701,6 +822,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Return the fit error of the pairs.
+    #
+    #       The RMS residual is computed in world units, then converted to
+    #       metres at the latitude of the image centre.
     #
     # @return               RMS residual in metres; None when not calibrated
     #
@@ -718,6 +842,8 @@ class UnderlayImage(QtCore.QObject):
     ##
     #  \brief Return the hint for the next click in edit mode.
     #
+    #       The text is translated and explains how to start a new pair.
+    #
     # @return               hint text; empty without image or when merged
     #
     def _next_click_hint(self):
@@ -730,6 +856,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Apply a manually retouched transform.
+    #
+    #       Marks the transform as retouched, then replaces it.
     #
     # @param matrix         new 2×3 transform
     #
@@ -757,6 +885,9 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Place the image on the map, or hide it there.
+    #
+    #       The item gets the current transform and Z value. It is shown only
+    #       when visible, calibrated, and previewed or merged.
     #
     def _update_item(self):
         if self._item is None:
@@ -789,6 +920,8 @@ class UnderlayImage(QtCore.QObject):
 
     ##
     #  \brief Add one marker to the map scene.
+    #
+    #       The marker is remembered, so that the next refresh removes it.
     #
     # @param color          marker colour
     # @param label          marker text

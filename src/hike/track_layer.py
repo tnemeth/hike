@@ -37,6 +37,9 @@ class TrackCommand(QUndoCommand):
     ##
     #  \brief Create the command.
     #
+    #       The command is marked as applied, so that the redo() call made by
+    #       QUndoStack.push() leaves the track as it is.
+    #
     # @param track          Track changed
     # @param text           operation name shown in the Edit menu
     # @param before         snapshot before the change
@@ -52,6 +55,10 @@ class TrackCommand(QUndoCommand):
     ##
     #  \brief Apply the change again.
     #
+    #       The first call, made by the push, only clears the "applied" flag.
+    #       Later calls restore the "after" snapshot, which notifies the
+    #       track subscribers.
+    #
     def redo(self):
         if self._applied:
             self._applied = False
@@ -60,6 +67,9 @@ class TrackCommand(QUndoCommand):
 
     ##
     #  \brief Revert the change.
+    #
+    #       Restores the "before" snapshot, which notifies the track
+    #       subscribers (the layer then redraws).
     #
     def undo(self):
         self._track.restore(self._before)
@@ -73,6 +83,9 @@ class TrackCommand(QUndoCommand):
 class TrackLayer(QtCore.QObject):
     ##
     #  \brief Create the layer and draw the track.
+    #
+    #       The layer subscribes to the track, so that every later change
+    #       rebuilds its items.
     #
     # @param track          Track to draw
     # @param scene          QGraphicsScene of the map view
@@ -89,6 +102,8 @@ class TrackLayer(QtCore.QObject):
     ##
     #  \brief Return the waypoint discs, in track order.
     #
+    #       The discs are picked out of the layer items by their type.
+    #
     # @return               list of QGraphicsEllipseItem
     #
     def point_items(self):
@@ -97,6 +112,8 @@ class TrackLayer(QtCore.QObject):
     ##
     #  \brief Return the line items, one per segment.
     #
+    #       The lines are picked out of the layer items by their type.
+    #
     # @return               list of QGraphicsPathItem, in track order
     #
     def line_items(self):
@@ -104,6 +121,10 @@ class TrackLayer(QtCore.QObject):
 
     ##
     #  \brief Rebuild every item from the track.
+    #
+    #       Old items are removed from the scene. Each segment geometry
+    #       becomes a path in world coordinates, styled by its status. Then
+    #       one disc per waypoint is added: green start, red end, white between.
     #
     def refresh(self):
         for item in self._items:
@@ -135,6 +156,8 @@ class TrackLayer(QtCore.QObject):
     ##
     #  \brief Add an item to the scene and remember it.
     #
+    #       Remembered items are removed by the next refresh().
+    #
     # @param item           QGraphicsItem
     #
     def _add(self, item):
@@ -144,6 +167,9 @@ class TrackLayer(QtCore.QObject):
 
 ##
 #  \brief Create the pen of a segment line.
+#
+#       The pen is cosmetic, so its width stays in screen pixels at any zoom,
+#       with round caps and joins.
 #
 # @param status         segment status (hike.track OK, PENDING or FAILED)
 # @return               QPen: solid orange, dotted grey while pending,
@@ -166,6 +192,9 @@ def _segment_pen(status):
 ##
 #  \brief Create a waypoint disc with a constant screen size.
 #
+#       The disc ignores the view transformations, so its radius stays
+#       POINT_RADIUS screen pixels. It is drawn above the track lines.
+#
 # @param color          fill colour
 # @param world_point    (x, y) world position
 # @return               QGraphicsEllipseItem, not yet in a scene
@@ -187,9 +216,15 @@ def _make_disc(color, world_point):
 ##
 #  \brief Drag of one waypoint, pushed as a single command on release.
 #
+#       The track is changed live while dragging. A press released without
+#       moving records nothing.
+#
 class _MoveGesture:
     ##
     #  \brief Start the drag.
+    #
+    #       A snapshot of the track is taken, to be the "before" state of the
+    #       undo command.
     #
     # @param editor         TrackEditor
     # @param index          index of the dragged waypoint
@@ -203,6 +238,9 @@ class _MoveGesture:
     ##
     #  \brief Follow the cursor.
     #
+    #       The waypoint is moved to the cursor, converted to (lat, lon); the
+    #       track notifies its subscribers at each move.
+    #
     # @param x              world abscissa of the cursor
     # @param y              world ordinate of the cursor
     #
@@ -212,6 +250,8 @@ class _MoveGesture:
 
     ##
     #  \brief End the drag and record it for undo.
+    #
+    #       A "Move waypoint" command is pushed only if the waypoint moved.
     #
     def release(self):
         if self._moved:
@@ -231,6 +271,9 @@ class _InsertGesture:
     ##
     #  \brief Start the gesture.
     #
+    #       Nothing is inserted yet. The new waypoint will take the index after
+    #       the pressed segment, and a snapshot is kept for the undo command.
+    #
     # @param editor         TrackEditor
     # @param index          index of the pressed segment
     # @param point          point of the segment under the cursor (lat, lon)
@@ -245,6 +288,9 @@ class _InsertGesture:
     ##
     #  \brief Follow the cursor, inserting the waypoint on the first move.
     #
+    #       The inserted waypoint is then moved to the cursor, converted to
+    #       (lat, lon).
+    #
     # @param x              world abscissa of the cursor
     # @param y              world ordinate of the cursor
     #
@@ -255,12 +301,18 @@ class _InsertGesture:
     ##
     #  \brief End the gesture and record it for undo.
     #
+    #       Without a move, the waypoint is inserted now, at the pressed point.
+    #       An "Insert waypoint" command is always pushed.
+    #
     def release(self):
         self._insert()
         self._editor.push(self._editor.tr("Insert waypoint"), self._before)
 
     ##
     #  \brief Insert the waypoint, once.
+    #
+    #       The first call inserts the pressed point into the track; later
+    #       calls do nothing.
     #
     def _insert(self):
         if not self._inserted:
@@ -277,6 +329,9 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Create the editor.
     #
+    #       The editor starts disabled. The track and the undo stack are public
+    #       attributes, used by the gestures.
+    #
     # @param track          Track to edit
     # @param undo_stack     QUndoStack receiving the operations
     # @param map_view       MapView, used for the current zoom level
@@ -292,6 +347,8 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Tell whether the editor reacts to the mouse.
     #
+    #       While disabled, the mouse handlers ignore every event.
+    #
     # @return               True in "Draw track" mode
     #
     def is_enabled(self):
@@ -300,14 +357,20 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Turn the "Draw track" mode on or off.
     #
+    #       Only the flag changes: no signal is emitted and the track is
+    #       left as it is.
+    #
     # @param enabled        True to edit the track with the mouse
     #
     def set_enabled(self, enabled):
         self._enabled = bool(enabled)
 
     ##
-    #  \brief Handle a left-button press: grab a waypoint under the cursor,
-    #         or insert one into the segment under it (F15).
+    #  \brief Handle a left-button press: grab a waypoint or a segment (F15).
+    #
+    #       A waypoint within the pick tolerance wins and is dragged. Otherwise,
+    #       a nearby segment gets a new waypoint at the pressed point. The
+    #       track is not changed until the gesture moves or is released.
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -326,6 +389,9 @@ class TrackEditor(QtCore.QObject):
 
     ##
     #  \brief Return the cursor to show over the map in "Draw track" mode.
+    #
+    #       Waypoints and segments are looked up with the pick tolerance of the
+    #       current zoom, as for a press.
     #
     # @param x              world abscissa of the cursor
     # @param y              world ordinate of the cursor
@@ -346,6 +412,10 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Handle a click: insert into a nearby segment, or append.
     #
+    #       Near a segment, the closest point of it becomes a new waypoint.
+    #       Elsewhere, the click point is appended to the track. Either way,
+    #       one undo command is pushed.
+    #
     # @param x              world abscissa
     # @param y              world ordinate
     # @return               True when the click was used
@@ -365,8 +435,11 @@ class TrackEditor(QtCore.QObject):
         return True
 
     ##
-    #  \brief Handle a right click: delete the waypoint under the cursor,
-    #         or offer to change the mode of the segment under it (F23).
+    #  \brief Handle a right click: delete a waypoint or change a segment mode (F23).
+    #
+    #       A waypoint under the cursor is deleted. Otherwise, a menu offers
+    #       the mode of the segment under it. An undo command is pushed only
+    #       when the track really changed.
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -398,6 +471,8 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Ask the mode of a segment with a menu at the mouse cursor.
     #
+    #       The menu is modal and has the current mode checked.
+    #
     # @param current        current mode of the segment
     # @return               chosen mode (STRAIGHT or ROUTED), or None when
     #                       the menu is dismissed
@@ -419,6 +494,8 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Remove every waypoint, as one undoable operation.
     #
+    #       An empty track is left alone, so no command is pushed.
+    #
     def clear(self):
         if not len(self.track):
             return
@@ -429,6 +506,9 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Record a change already applied to the track.
     #
+    #       A TrackCommand with the current snapshot as "after" state is pushed
+    #       to the undo stack; the push does not change the track again.
+    #
     # @param text           operation name
     # @param before         snapshot taken before the change
     #
@@ -437,6 +517,9 @@ class TrackEditor(QtCore.QObject):
 
     ##
     #  \brief Return the pick tolerance at the current zoom level.
+    #
+    #       The screen distance is divided by the zoom scale (2**zoom) of
+    #       the map view, so it stays constant on screen.
     #
     # @return               PICK_TOLERANCE pixels, in world units
     #

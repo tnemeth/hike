@@ -48,6 +48,9 @@ CANCEL = "cancel"
 ##
 #  \brief Main window: menus, toolbar, map view and status bar.
 #
+#       It ties the map, the image underlay and the track editor together.
+#       It also opens, saves and closes projects and exports the track as GPX.
+#
 class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Build the window.
@@ -142,6 +145,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     ##
     #  \brief Create the window actions.
+    #
+    #       Each action gets its shortcut and is connected to its handler.
+    #       "Follow paths" starts checked, and "Close project" starts disabled.
+    #       Escape cancels a calibration pair entry.
     #
     def _create_actions(self):
         self.quit_action = QAction(self.tr("&Quit"), self)
@@ -242,6 +249,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Create the menu bar.
     #
+    #       The File, Edit, View and Help menus group the actions created by
+    #       _create_actions() and those of the image panel.
+    #
     def _create_menus(self):
         file_menu = self.menuBar().addMenu(self.tr("&File"))
         file_menu.addAction(self.open_project_action)
@@ -282,8 +292,11 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu.addAction(self.about_action)
 
     ##
-    #  \brief Create the main toolbar: zoom buttons, track drawing, place
-    #         search and map opacity.
+    #  \brief Create the main toolbar.
+    #
+    #       It holds the zoom buttons, the track drawing actions, the merge
+    #       action, the place search field and the opacity slider. Return in
+    #       the search field starts a search; the slider applies the opacity.
     #
     def _create_toolbar(self):
         self.main_toolbar = self.addToolBar(self.tr("Main"))
@@ -321,8 +334,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_opacity()
 
     ##
-    #  \brief Create the status bar: drawing hint, routing progress, track
-    #         length, cursor coordinates and zoom level.
+    #  \brief Create the status bar and connect the signals that feed it.
+    #
+    #       It shows the drawing hint, the routing progress, the track length,
+    #       the cursor coordinates and the zoom level. Underlay hints and
+    #       routing failures appear as temporary messages.
     #
     def _create_status_bar(self):
         self.hint_label = QtWidgets.QLabel(self)
@@ -349,6 +365,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for coordinates and move the map there.
     #
+    #       The dialog starts on the current centre and zoom. Cancelling it
+    #       leaves the map unchanged.
+    #
     def show_go_to_dialog(self):
         lat, lon = self.map_view.center()
         dialog = GoToDialog(lat, lon, self.map_view.zoom(), self)
@@ -358,7 +377,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Centre the map on coordinates.
     #
-    # @param lat            latitude, degrees
+    #       The map view moves and takes the given zoom level.
+    #
+    # @param lat           latitude, degrees
     # @param lon            longitude, degrees
     # @param zoom           zoom level, [0, 19]
     #
@@ -367,6 +388,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     ##
     #  \brief Ask for an image file and load it under the map.
+    #
+    #       The file dialog lists the common image formats. Nothing happens
+    #       when it is cancelled.
     #
     def open_image(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -379,10 +403,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.load_image(path)
 
     ##
-    #  \brief Load an image beside the map, ready for the calibration pairs
-    #         (F7, D16).
+    #  \brief Load an image beside the map, ready for the calibration pairs.
     #
-    # @param path           image file
+    #       On success the image is made visible, the image panel shows and the
+    #       status bar names the file (F7, D16). An unreadable file shows an
+    #       error dialog.
+    #
+    # @param path          image file
     # @return               True on success
     #
     def load_image(self, path):
@@ -418,8 +445,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_opacity()
 
     ##
-    #  \brief Share the central area equally between map and image views
-    #         when an image is loaded.
+    #  \brief Share the central area equally between map and image views.
+    #
+    #       Called when the image changes. Without a loaded image, the splitter
+    #       is left as it is.
     #
     def _share_splitter(self):
         if self.underlay.has_image():
@@ -445,10 +474,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.underlay.set_opacity(1.0)
 
     ##
-    #  \brief Return the start position: the project one when a project is
-    #         open (D15), else the one saved in the settings (D13).
+    #  \brief Return the start position of the project or of the settings.
     #
-    # @return               (lat, lon, zoom), or None when none is saved or
+    #       With a project open, this is the start position of the project
+    #       (D15). Otherwise it is read from the settings (D13); a missing or
+    #       non-numeric value gives None.
+    #
+    # @return              (lat, lon, zoom), or None when none is saved or
     #                       the saved values are unreadable
     #
     def start_position(self):
@@ -469,7 +501,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Centre the map on the saved start position, if any.
     #
-    # @return               True when a start position was applied
+    #       The position comes from start_position(). Without one, the map
+    #       does not move.
+    #
+    # @return              True when a start position was applied
     #
     def go_to_start_position(self):
         position = self.start_position()
@@ -509,6 +544,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Start a search for the text of the search field.
     #
+    #       The search runs in the background; results arrive through
+    #       _on_places_found(). The status bar says the search started.
+    #
     def search_place(self):
         query = self.search_field.text()
         if self.place_search.search(query):
@@ -517,7 +555,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Move the map to a place, fitting its extent when known.
     #
-    # @param place          geocoder.Place
+    #       Without a bounding box, the map centres on the place at zoom
+    #       PLACE_ZOOM. The status bar shows the place name.
+    #
+    # @param place         geocoder.Place
     #
     def show_place(self, place):
         if place.bounds:
@@ -529,7 +570,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Let the user pick one place among several results.
     #
-    # @param places         list of geocoder.Place (two or more)
+    #       A list dialog shows the place names, the first one selected.
+    #
+    # @param places        list of geocoder.Place (two or more)
     # @return               chosen Place, or None when cancelled
     #
     def choose_place(self, places):
@@ -544,13 +587,17 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show the "About" dialog with version information.
     #
+    #       The text comes from about_text().
+    #
     def show_about(self):
         QtWidgets.QMessageBox.about(self, self.tr("About Hike"), self.about_text())
 
     ##
     #  \brief Build the text of the "About" dialog.
     #
-    # @return               application, Qt and binding versions
+    #       It also credits the OpenStreetMap contributors for the map data.
+    #
+    # @return              application, Qt and binding versions
     #
     def about_text(self):
         return self.tr("Hike {0}\nQt {1}, {2} {3}\nMap data © OpenStreetMap contributors").format(
@@ -562,7 +609,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Tell whether the work differs from the last saved state.
     #
-    # @return               True when there are unsaved changes
+    #       The current project_state() is compared with the one taken by
+    #       _mark_saved(). Before any mark, nothing counts as modified.
+    #
+    # @return              True when there are unsaved changes
     #
     def is_modified(self):
         return self._saved_state is not None and self.project_state() != self._saved_state
@@ -570,7 +620,11 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Collect the state saved in a project.
     #
-    # @return               project.ProjectData; the image path is the one
+    #       It gathers the start position, the waypoints and segments of the
+    #       track and, when an image is loaded, its calibration pairs (in
+    #       lat/lon), transform, display choices and the opacity slider value.
+    #
+    # @return              project.ProjectData; the image path is the one
     #                       currently loaded
     #
     def project_state(self):
@@ -606,7 +660,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Save the project; without a project, ask for a folder first.
     #
-    # @return               True when saved
+    #       An open project is written in place. Otherwise this behaves like
+    #       save_project_as().
+    #
+    # @return              True when saved
     #
     def save_project(self):
         if self.project_dir is None:
@@ -616,7 +673,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for a new or empty folder and save the work there.
     #
-    # @return               True when saved
+    #       The saving itself is done by save_project_to(). Cancelling the
+    #       folder dialog saves nothing.
+    #
+    # @return              True when saved
     #
     def save_project_as(self):
         folder = self.choose_project_folder(new=True)
@@ -625,8 +685,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.save_project_to(folder)
 
     ##
-    #  \brief Save the work as a project in a folder, which becomes the open
-    #         project.
+    #  \brief Save the work in a folder, which becomes the open project.
     #
     #       The folder must be new or empty, unless it is the open project.
     #       The tiles and Overpass data cached so far go along: moved from
@@ -674,7 +733,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for a project folder and open it.
     #
-    # @return               True when a project was opened
+    #       Unsaved changes are handled first; cancelling then, or in the
+    #       folder dialog, keeps the current work.
+    #
+    # @return              True when a project was opened
     #
     def open_project(self):
         if not self.confirm_discard():
@@ -741,7 +803,11 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for a GPX file and export the track there.
     #
-    # @return               True when exported
+    #       The proposed file is named after the project, beside its folder,
+    #       or "track.gpx" in the home folder. The "Include waypoints" choice
+    #       is remembered for the next export.
+    #
+    # @return              True when exported
     #
     def export_gpx_dialog(self):
         name = self.project_dir.name if self.project_dir is not None else "track"
@@ -756,7 +822,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Export the track as a GPX 1.1 file (F25).
     #
-    # @param path           GPX file to write
+    #       The track is named after the project, if any. A write error shows
+    #       an error dialog; success is reported in the status bar.
+    #
+    # @param path          GPX file to write
     # @param waypoints      True to add the waypoints as wpt elements
     # @return               True when written
     #
@@ -776,7 +845,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask what to do with unsaved changes, then do it.
     #
-    # @return               True when the work can be dropped: no change,
+    #       Without changes, nothing is asked. "Save" saves the project, which
+    #       may ask for a folder; a failed save keeps the work.
+    #
+    # @return              True when the work can be dropped: no change,
     #                       saved, or discarded
     #
     def confirm_discard(self):
@@ -792,7 +864,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask whether to save the unsaved changes.
     #
-    # @return               SAVE, DISCARD or CANCEL
+    #       A message box offers Save (the default), Discard and Cancel.
+    #       Closing the box counts as Cancel.
+    #
+    # @return              SAVE, DISCARD or CANCEL
     #
     def ask_save_changes(self):
         buttons = QtWidgets.QMessageBox.StandardButton
@@ -812,7 +887,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for a project folder.
     #
-    # @param new            True to choose a folder for a new project
+    #       The folder dialog starts beside the open project, if any. Its title
+    #       depends on whether the folder is for saving or opening.
+    #
+    # @param new           True to choose a folder for a new project
     # @return               folder path (str), empty when cancelled
     #
     def choose_project_folder(self, new):
@@ -823,7 +901,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for the GPX file to write.
     #
-    # @param path           proposed file
+    #       A GpxFileDialog is shown. An empty file name counts as cancelled.
+    #
+    # @param path          proposed file
     # @param waypoints      initial state of the "Include waypoints" option
     # @return               (path, waypoints), or None when cancelled
     #
@@ -836,7 +916,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Report an error to the user.
     #
-    # @param title          dialog title
+    #       A modal warning box is shown, parented to the window.
+    #
+    # @param title         dialog title
     # @param text           error description
     #
     def show_error(self, title, text):
@@ -876,10 +958,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return True
 
     ##
-    #  \brief Load the image of a project with its calibration and display
-    #         choices.
+    #  \brief Load the image of a project with its calibration and display choices.
     #
-    # @param state          project.ImageState
+    #       The pairs are converted from lat/lon to world coordinates. Then the
+    #       visibility, layer order, advanced mode and opacity are restored and
+    #       the image panel shows. An unreadable image shows an error dialog.
+    #
+    # @param state         project.ImageState
     #
     def _restore_image(self, state):
         pairs = [(image, geo.latlon_to_world(*latlon)) for image, latlon in state.pairs]
@@ -898,10 +983,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.image_panel.show()
 
     ##
-    #  \brief Send the next tile and Overpass downloads to a project, or to
-    #         the temporary caches.
+    #  \brief Send the next tile and Overpass downloads to a project or to temporary caches.
     #
-    # @param folder         project folder, or None without project
+    #       With a folder, new caches are made on its tiles and Overpass
+    #       directories. Without one, the temporary caches made at start are
+    #       used again. Existing files are not moved.
+    #
+    # @param folder        project folder, or None without project
     #
     def _use_caches(self, folder):
         if folder is None:
@@ -914,7 +1002,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Create a temporary directory removed when the window closes.
     #
-    # @param prefix         directory name prefix
+    #       The directory is kept in a list that closeEvent() cleans up.
+    #
+    # @param prefix        directory name prefix
     # @return               directory path (str)
     #
     def _temp_dir(self, prefix):
@@ -923,8 +1013,10 @@ class MainWindow(QtWidgets.QMainWindow):
         return directory.name
 
     ##
-    #  \brief Follow a change of the open project: title, actions and saved
-    #         state.
+    #  \brief Follow a change of the open project: title, actions and saved state.
+    #
+    #       "Close project" is enabled only with a project open. The current
+    #       state becomes the saved one, which also updates the title.
     #
     def _project_changed(self):
         self.close_project_action.setEnabled(self.project_dir is not None)
@@ -933,6 +1025,8 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Take the current state as the saved one.
     #
+    #       The window title is refreshed and the modified marker cleared.
+    #
     def _mark_saved(self):
         self._saved_state = self.project_state()
         self._update_title()
@@ -940,6 +1034,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     ##
     #  \brief Show the project name in the window title.
+    #
+    #       Without a project, the title is just "Hike". The "[*]" placeholder
+    #       lets Qt show the modified marker.
     #
     def _update_title(self):
         if self.project_dir is None:
@@ -950,6 +1047,8 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show whether there are unsaved changes (asterisk in the title).
     #
+    #       Called on every change of the track, the underlay or the opacity.
+    #
     def _update_modified(self):
         self.setWindowModified(self.is_modified())
 
@@ -958,7 +1057,11 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Handle search results.
     #
-    # @param query          text searched
+    #       No result is reported in the status bar. A single place is shown
+    #       at once; several ones are offered in a list. Cancelling the list
+    #       clears the status bar.
+    #
+    # @param query         text searched
     # @param places         list of geocoder.Place
     #
     def _on_places_found(self, query, places):
@@ -974,7 +1077,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Report a failed search.
     #
-    # @param query          text searched
+    #       The error message stays in the status bar until replaced.
+    #
+    # @param query         text searched
     # @param message        error description
     #
     def _on_search_failed(self, query, message):
@@ -983,7 +1088,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Route a map click: calibration pair entry first, then track.
     #
-    # @param x              world abscissa of the click
+    #       The track editor gets the click only when the underlay does not
+    #       use it.
+    #
+    # @param x             world abscissa of the click
     # @param y              world ordinate of the click
     #
     def _on_map_clicked(self, x, y):
@@ -991,11 +1099,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.track_editor.click(x, y)
 
     ##
-    #  \brief Route a press: nothing during a calibration pair entry, then
-    #         a waypoint of the track, then the merged image ("advanced"
-    #         mode).
+    #  \brief Route a press on the map to the track editor or the image editor.
     #
-    # @param x              world abscissa of the press
+    #       During a calibration pair entry, no gesture starts. Otherwise the
+    #       track editor is asked first, then the image editor, which moves
+    #       the merged image in "advanced" mode.
+    #
+    # @param x             world abscissa of the press
     # @param y              world ordinate of the press
     # @return               gesture, or None to pan the map
     #
@@ -1007,7 +1117,11 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Return the cursor to show over the map.
     #
-    # @param x              world abscissa of the cursor
+    #       A cross shows while a pair waits for its map point. During another
+    #       pair step the default cursor is kept. Otherwise the image editor
+    #       is asked first, then the track editor.
+    #
+    # @param x             world abscissa of the cursor
     # @param y              world ordinate of the cursor
     # @return               cursor shape or QCursor, or None for the default
     #
@@ -1024,7 +1138,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Turn the "Draw track" mode on or off.
     #
-    # @param enabled        True to draw the track
+    #       The track editor is enabled or disabled and the status bar hint
+    #       is updated.
+    #
+    # @param enabled       True to draw the track
     #
     def _set_draw_mode(self, enabled):
         self.track_editor.set_enabled(enabled)
@@ -1033,7 +1150,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show in the status bar how to draw the track.
     #
-    # @param enabled        True when the "Draw track" mode is on
+    #       In draw mode the hint is the tooltip of "Draw track". Otherwise it
+    #       tells how to enter that mode.
+    #
+    # @param enabled       True when the "Draw track" mode is on
     #
     def _show_draw_hint(self, enabled):
         if enabled:
@@ -1044,7 +1164,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Choose the mode of the new segments.
     #
-    # @param enabled        True to follow the paths, False for straight
+    #       Only the default mode of the track changes; existing segments
+    #       keep their mode.
+    #
+    # @param enabled       True to follow the paths, False for straight
     #                       lines
     #
     def _set_follow_paths(self, enabled):
@@ -1053,7 +1176,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show how many segments wait for their route.
     #
-    # @param count          number of pending segments
+    #       The routing label hides when nothing is pending. "Retry failed
+    #       routes" is enabled only while a segment has failed.
+    #
+    # @param count         number of pending segments
     #
     def _show_routing(self, count):
         self.routing_label.setText(self.tr("Routing… ({0})").format(count) if count else "")
@@ -1065,13 +1191,18 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Report a segment left as a straight line (F22).
     #
-    # @param text           reason given by the router
+    #       The reason shows in the status bar for ten seconds.
+    #
+    # @param text          reason given by the router
     #
     def _show_routing_failure(self, text):
         self.statusBar().showMessage(self.tr("No route: {0}").format(text), 10000)
 
     ##
     #  \brief Show the track length and update the track actions.
+    #
+    #       "Clear track" needs at least one waypoint, "Export GPX" at least
+    #       two.
     #
     def _on_track_changed(self):
         self.length_label.setText(
@@ -1083,7 +1214,10 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show a pair entry hint in the status bar.
     #
-    # @param text           hint; empty clears the status bar
+    #       The hint stays until the underlay sends another one or an empty
+    #       text.
+    #
+    # @param text          hint; empty clears the status bar
     #
     def _show_underlay_message(self, text):
         if text:
@@ -1094,7 +1228,9 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show the zoom level in the status bar.
     #
-    # @param zoom           zoom level
+    #       Called when the map view changes its zoom.
+    #
+    # @param zoom          zoom level
     #
     def _show_zoom(self, zoom):
         self.zoom_label.setText(self.tr("Zoom {0}").format(zoom))
@@ -1102,17 +1238,21 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Show the cursor coordinates in the status bar.
     #
-    # @param lat            latitude, degrees
+    #       The coordinates are written in degrees with five decimals.
+    #
+    # @param lat           latitude, degrees
     # @param lon            longitude, degrees
     #
     def _show_cursor(self, lat, lon):
         self.cursor_label.setText(f"{lat:.5f}°, {lon:.5f}°")
 
     ##
-    #  \brief Ask about unsaved changes, then stop background work and
-    #         remove the temporary caches on close.
+    #  \brief Ask about unsaved changes, then clean up before the window closes.
     #
-    # @param event          close event
+    #       Cancelling keeps the window open. Otherwise the tile loader, place
+    #       search and router are shut down and the temporary caches removed.
+    #
+    # @param event         close event
     #
     def closeEvent(self, event):
         if not self.confirm_discard():
