@@ -10,6 +10,10 @@ from hike.qt import QtWidgets, exec_app
 ##
 #  \brief Create the application objects and run the event loop.
 #
+#       Creates the QApplication, installs the translators, then shows the main
+#       window. The translators are kept on the application object so that
+#       they stay alive. The call blocks until the last window closes.
+#
 # @param language       interface language code such as "fr"; None selects
 #                       the system locale, "en" disables translation
 # @return               exit code of the Qt event loop

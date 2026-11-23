@@ -19,6 +19,8 @@ EARTH_CIRCUMFERENCE = 40075016.686
 ##
 #  \brief Build a transform from its linear part and translation.
 #
+#       Both parts are converted to floats and copied into a new 2×3 matrix.
+#
 # @param linear         2×2 array-like
 # @param translation    (tx, ty) in world units
 # @return               2×3 numpy array
@@ -33,6 +35,9 @@ def make_transform(linear, translation):
 ##
 #  \brief Apply a transform to points.
 #
+#       The input is reshaped to (n, 2), so a single (u, v) pair also works and
+#       gives a (1, 2) result.
+#
 # @param matrix         2×3 transform
 # @param points         (n, 2) array-like of image points
 # @return               (n, 2) numpy array of world points
@@ -44,6 +49,9 @@ def apply(matrix, points):
 
 ##
 #  \brief Return the inverse transform (world → image).
+#
+#       The linear part is inverted and the translation is mapped back through
+#       it. A linear part with a near-zero determinant is rejected.
 #
 # @param matrix         2×3 invertible transform
 # @return               2×3 numpy array
@@ -59,6 +67,9 @@ def invert(matrix):
 
 ##
 #  \brief Compose two transforms: first `inner`, then `outer`.
+#
+#       The result maps a point exactly as apply(outer, apply(inner, p)) does,
+#       in a single matrix.
 #
 # @param outer          2×3 transform applied last
 # @param inner          2×3 transform applied first
@@ -142,6 +153,9 @@ def fit_transform(image_points, world_points):
 ##
 #  \brief Return the root-mean-square residual of a fit.
 #
+#       Each image point is transformed and compared with its world point.
+#       An empty point list gives 0.
+#
 # @param matrix         2×3 transform
 # @param image_points   (n, 2) image points
 # @param world_points   (n, 2) matching world points
@@ -176,6 +190,8 @@ def decompose(matrix):
 ##
 #  \brief Rebuild a linear part from scale, rotation and shape.
 #
+#       This is the inverse of decompose(): linear = scale · R(angle) · shape.
+#
 # @param scale          world units per image pixel (> 0)
 # @param angle          rotation in degrees (clockwise on screen)
 # @param shape          2×2 shape from decompose()
@@ -188,6 +204,9 @@ def recompose(scale, angle, shape):
 ##
 #  \brief Return a rotation matrix.
 #
+#       With world y growing southwards, a positive angle turns clockwise on
+#       screen.
+#
 # @param angle          angle in radians
 # @return               2×2 numpy array
 #
@@ -198,6 +217,9 @@ def _rotation(angle):
 
 ##
 #  \brief Return the ground size of one world unit at a world ordinate.
+#
+#       The Mercator scale depends on latitude only: the Earth circumference is
+#       shrunk by cos(latitude) and spread over the world width.
 #
 # @param world_y        world ordinate, [0, geo.TILE_SIZE]
 # @return               metres per world unit

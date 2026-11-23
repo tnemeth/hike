@@ -8,6 +8,9 @@ import sys
 ##
 #  \brief Build the command-line argument parser.
 #
+#       It knows two options: --lang for the interface language and --qt-api
+#       to force PyQt6 or PyQt5. Both default to None when absent.
+#
 # @return               configured argparse.ArgumentParser
 #
 def build_parser():

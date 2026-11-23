@@ -62,12 +62,18 @@ _last_request = 0.0
 ##
 #  \brief No route between two waypoints; the message gives the reason.
 #
+#       Raised for expected failures (waypoints too far apart, no way nearby,
+#       no connected path). The message is meant to be shown to the user.
+#
 class NoRoute(Exception):
     pass
 
 
 ##
 #  \brief The Overpass service refused or failed a request.
+#
+#       Raised by fetch_cell() when the service is busy (HTTP 429, 503, 504)
+#       or answers with invalid JSON. Other HTTP errors are not wrapped.
 #
 class OverpassError(Exception):
     pass
@@ -79,6 +85,9 @@ class OverpassError(Exception):
 ##
 #  \brief Return the cell holding a point.
 #
+#       Cells are CELL_SIZE degrees wide; floor division keeps negative
+#       coordinates in the right cell.
+#
 # @param lat            latitude, degrees
 # @param lon            longitude, degrees
 # @return               (row, column) of the cell
@@ -89,6 +98,9 @@ def cell_of(lat, lon):
 
 ##
 #  \brief Return the bounds of a cell.
+#
+#       Values are rounded to 6 decimals, so the Overpass query of a cell is
+#       stable despite floating-point errors.
 #
 # @param cell           (row, column)
 # @return               (south, west, north, east), degrees
@@ -159,6 +171,8 @@ class OverpassCache:
     ##
     #  \brief Create a cache rooted at a directory (created when needed).
     #
+    #       Nothing is touched on disk here; put() creates the directory.
+    #
     # @param directory      cache directory (str or Path)
     #
     def __init__(self, directory):
@@ -166,6 +180,8 @@ class OverpassCache:
 
     ##
     #  \brief Return the file of a cell.
+    #
+    #       The file is named "<row>_<column>.json" in the cache directory.
     #
     # @param cell           (row, column)
     # @return               Path (may not exist)
@@ -176,6 +192,9 @@ class OverpassCache:
 
     ##
     #  \brief Read a cell.
+    #
+    #       Read and JSON errors are swallowed and treated as a cache miss, so a
+    #       damaged file is downloaded again.
     #
     # @param cell           (row, column)
     # @return               decoded Overpass answer (dict), or None when not
@@ -189,6 +208,9 @@ class OverpassCache:
 
     ##
     #  \brief Store a cell, atomically.
+    #
+    #       Creates the directory, writes a ".part" file named after the thread,
+    #       then renames it over the cell file. Write errors propagate.
     #
     # @param cell           (row, column)
     # @param text           Overpass answer (JSON text)
@@ -205,8 +227,10 @@ class OverpassCache:
 
 
 ##
-#  \brief Wait so that two Overpass requests are at least min_interval
-#         apart.
+#  \brief Wait so that two Overpass requests are at least min_interval apart.
+#
+#       Shared by all threads: the module lock is held while sleeping, so
+#       requests are serialised. Records the time of the request about to start.
 #
 # @param min_interval   minimum delay between requests, seconds (>= 0)
 #
@@ -221,6 +245,10 @@ def _respect_rate_limit(min_interval):
 
 ##
 #  \brief Download the ways of a cell from Overpass (blocking call).
+#
+#       Respects the rate limit first. The answer is checked to be valid JSON
+#       but returned as text, ready for the cache. HTTP errors other than
+#       429, 503 and 504, and network errors, propagate from requests.
 #
 # @param cell           (row, column)
 # @param session        requests-like session; None uses the thread session
@@ -253,6 +281,9 @@ def fetch_cell(cell, session=None, min_interval=MIN_INTERVAL):
 
 ##
 #  \brief Tell whether a way can be walked on.
+#
+#       Rejects non-highways, major roads and ways not built, ways with
+#       foot=no, and private or no access unless foot is explicitly allowed.
 #
 # @param tags           OSM tags of the way (dict)
 # @return               True for a walkable highway
@@ -311,6 +342,9 @@ def _project(p, a, b):
 ##
 #  \brief Grid of the graph edges, to find the edge closest to a point.
 #
+#       Each edge is listed in every INDEX_STEP square its bounding box
+#       touches. The index is not updated when the graph changes.
+#
 class EdgeIndex:
     ##
     #  \brief Index the edges of a graph.
@@ -334,6 +368,9 @@ class EdgeIndex:
 
     ##
     #  \brief Find the edge passing closest to a point.
+    #
+    #       Only the squares within radius of the point are searched. Each
+    #       candidate is projected on its straight segment to measure distance.
     #
     # @param point          (lat, lon)
     # @param radius         maximum distance, metres
@@ -362,8 +399,9 @@ class EdgeIndex:
 
 
 ##
-#  \brief Return the index of the square of the edge index holding a
-#         coordinate.
+#  \brief Return the edge-index square holding a coordinate.
+#
+#       Squares are INDEX_STEP degrees wide, on latitude and longitude alike.
 #
 # @param degrees        latitude or longitude
 # @return               square index
@@ -374,6 +412,9 @@ def _square(degrees):
 
 ##
 #  \brief Return the edge index of a graph, built at the first call.
+#
+#       The index is cached in the graph attributes ("edge_index") and reused
+#       by later calls on the same graph.
 #
 # @param graph          graph from build_graph()
 # @return               EdgeIndex
@@ -472,6 +513,9 @@ def _bridge_gaps(graph):
 ##
 #  \brief Add an edge weighted by the distance between its nodes.
 #
+#       The "length" attribute is the distance in metres times the penalty,
+#       so the shortest path avoids penalised edges.
+#
 # @param graph          graph, changed in place
 # @param u              first node, with a "pos" attribute
 # @param v              second node, with a "pos" attribute
@@ -531,8 +575,10 @@ def route(graph, a, b, snap_distance=SNAP_DISTANCE):
 
 
 ##
-#  \brief Add a temporary node at a snapped point, joined to both ends of
-#         its edge.
+#  \brief Add a temporary node at a snapped point, joined to both ends of its edge.
+#
+#       The original edge is kept; route() removes the temporary node after the
+#       search.
 #
 # @param graph          graph, changed in place
 # @param name           node name
@@ -546,6 +592,9 @@ def _attach(graph, name, snap):
 
 ##
 #  \brief Compute the route of a segment (blocking call).
+#
+#       Loads the cells around the waypoints, builds a fresh graph from them
+#       and searches it. Errors from load_cell propagate unchanged.
 #
 # @param a              start waypoint (lat, lon)
 # @param b              end waypoint (lat, lon)

@@ -16,6 +16,9 @@ MAX_CONNECTIONS = 2
 ##
 #  \brief Download one tile from the OpenStreetMap tile server.
 #
+#       Blocking call, meant for a worker thread. It uses the thread session
+#       with the application User-Agent; HTTP and network errors propagate.
+#
 # @param zoom           zoom level, [0, 19]
 # @param x              tile column, [0, 2**zoom - 1]
 # @param y              tile row, [0, 2**zoom - 1]
@@ -34,6 +37,8 @@ class TileCache:
     ##
     #  \brief Create a cache rooted at a directory (created when needed).
     #
+    #       Nothing is created here: put() makes the directories on first write.
+    #
     # @param directory      cache root directory (str or Path)
     #
     def __init__(self, directory):
@@ -41,6 +46,8 @@ class TileCache:
 
     ##
     #  \brief Return the file path of a tile.
+    #
+    #       The layout <zoom>/<x>/<y>.png mirrors the tile server URLs.
     #
     # @param zoom           zoom level
     # @param x              tile column
@@ -52,6 +59,8 @@ class TileCache:
 
     ##
     #  \brief Read a tile from the cache.
+    #
+    #       Any OS error, not only a missing file, is reported as a cache miss.
     #
     # @param zoom           zoom level
     # @param x              tile column
@@ -86,9 +95,14 @@ class TileCache:
 ##
 #  \brief Background job downloading one tile.
 #
+#       It runs in the TileLoader thread pool and reports back through the
+#       loader's internal signal, so the result is handled in the GUI thread.
+#
 class _TileJob(QtCore.QRunnable):
     ##
     #  \brief Prepare the job.
+    #
+    #       Only stores the loader and the key; the download starts in run().
     #
     # @param loader         TileLoader owning the job
     # @param key            (zoom, x, y) of the tile
@@ -137,6 +151,9 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Create a loader.
     #
+    #       The worker count is clamped to [1, MAX_CONNECTIONS]. A lock guards
+    #       the wanted, pending and failed tile sets shared with the workers.
+    #
     # @param cache          TileCache receiving downloaded tiles
     # @param fetch          callable (zoom, x, y) → bytes; None downloads
     #                       from the OSM tile server
@@ -157,6 +174,8 @@ class TileLoader(QtCore.QObject):
 
     ##
     #  \brief Return a tile from the cache without downloading it.
+    #
+    #       Reads the current cache synchronously, in the calling thread.
     #
     # @param zoom           zoom level
     # @param x              tile column
@@ -193,6 +212,9 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Queue the download of a tile, unless already pending or failed.
     #
+    #       The tile is also added to the wanted set, so the job is not skipped
+    #       before the next set_wanted() call.
+    #
     # @param zoom           zoom level
     # @param x              tile column
     # @param y              tile row
@@ -211,6 +233,9 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Return the number of downloads queued or running.
     #
+    #       A tile leaves the pending set when its job reports back, including
+    #       skipped jobs.
+    #
     # @return               count of pending tiles
     #
     def pending_count(self):
@@ -219,6 +244,9 @@ class TileLoader(QtCore.QObject):
 
     ##
     #  \brief Cancel queued downloads and wait for running ones.
+    #
+    #       Clears the wanted set and the pool queue. Running downloads are not
+    #       interrupted; the wait gives up after the timeout.
     #
     # @param timeout_ms     maximum wait for running downloads, milliseconds
     #
@@ -230,6 +258,9 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Return the cache receiving downloads (worker thread).
     #
+    #       Read under the lock, since set_cache() may change it from the GUI
+    #       thread.
+    #
     # @return               current TileCache
     #
     def _current_cache(self):
@@ -238,6 +269,8 @@ class TileLoader(QtCore.QObject):
 
     ##
     #  \brief Tell whether a queued tile is still needed (worker thread).
+    #
+    #       Checked under the lock against the latest set_wanted() call.
     #
     # @param key            (zoom, x, y)
     # @return               True when the tile is still wanted
@@ -248,6 +281,9 @@ class TileLoader(QtCore.QObject):
 
     ##
     #  \brief Handle the end of a job in the GUI thread.
+    #
+    #       Removes the tile from the pending set and remembers failures. Emits
+    #       tile_ready or tile_failed; a skipped job emits nothing.
     #
     # @param key            (zoom, x, y)
     # @param data           tile data, or None when skipped or failed

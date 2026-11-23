@@ -64,6 +64,9 @@ def parse_results(results):
 ##
 #  \brief Wait so that two requests are at least MIN_INTERVAL apart.
 #
+#       A module-wide lock serialises callers, so the limit holds across
+#       threads. The time of this request is recorded after the wait.
+#
 # @param min_interval   minimum delay between requests, seconds (>= 0)
 #
 def _respect_rate_limit(min_interval):
@@ -77,6 +80,9 @@ def _respect_rate_limit(min_interval):
 
 ##
 #  \brief Search places by name (blocking call).
+#
+#       Waits for the rate limit, then queries Nominatim. The limit is clamped
+#       to [1, 40]. Network and HTTP errors propagate as requests exceptions.
 #
 # @param query          free-form text, e.g. "Mont Aiguille"
 # @param session        requests-like session; None uses the thread session
@@ -94,9 +100,14 @@ def search_places(query, session=None, limit=DEFAULT_LIMIT, min_interval=MIN_INT
 ##
 #  \brief Background job running one search.
 #
+#       It runs in the PlaceSearch thread pool and reports back through the
+#       owner's internal signal, never by touching the GUI directly.
+#
 class _SearchJob(QtCore.QRunnable):
     ##
     #  \brief Prepare the job.
+    #
+    #       Only stores the owner and the query; the search starts in run().
     #
     # @param owner          PlaceSearch receiving the result
     # @param query          text searched
@@ -109,6 +120,9 @@ class _SearchJob(QtCore.QRunnable):
     ##
     #  \brief Run the search and report the result to the GUI thread.
     #
+    #       Runs in a worker thread. Any exception is caught and sent as an
+    #       error message, or as the exception type name when the message is empty.
+    #
     def run(self):
         try:
             places = self._owner._search(self._query)
@@ -120,6 +134,9 @@ class _SearchJob(QtCore.QRunnable):
 ##
 #  \brief Asynchronous place search for the GUI.
 #
+#       Searches run one at a time in a private thread pool. Results come back
+#       in the GUI thread through the finished and failed signals.
+#
 class PlaceSearch(QtCore.QObject):
     ## Emitted with (query, list of Place) when a search succeeds.
     finished = Signal(str, object)
@@ -130,6 +147,9 @@ class PlaceSearch(QtCore.QObject):
 
     ##
     #  \brief Create the search service.
+    #
+    #       The thread pool is limited to one thread, so queued searches run in
+    #       order. Tests can pass a fake search callable.
     #
     # @param search         callable (query) → list of Place; None queries
     #                       Nominatim
@@ -145,6 +165,9 @@ class PlaceSearch(QtCore.QObject):
     ##
     #  \brief Start a search in the background.
     #
+    #       The query is stripped first. The result arrives later through the
+    #       finished or failed signal.
+    #
     # @param query          text searched; blank text is ignored
     # @return               True when a search was started
     #
@@ -158,6 +181,9 @@ class PlaceSearch(QtCore.QObject):
     ##
     #  \brief Wait for a running search to end.
     #
+    #       Queued searches that have not started are dropped. A running one is
+    #       not interrupted; the wait gives up after the timeout.
+    #
     # @param timeout_ms     maximum wait, milliseconds
     #
     def shutdown(self, timeout_ms=3000):
@@ -166,6 +192,8 @@ class PlaceSearch(QtCore.QObject):
 
     ##
     #  \brief Dispatch a search result in the GUI thread.
+    #
+    #       Emits failed when an error message is present, finished otherwise.
     #
     # @param query          text searched
     # @param places         list of Place

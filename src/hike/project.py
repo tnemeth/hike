@@ -26,12 +26,18 @@ FORMAT_VERSION = 1
 ##
 #  \brief Error raised when a project cannot be read.
 #
+#       Its message is meant for the user: it names project.json and the cause,
+#       such as an I/O error, invalid JSON or an unsupported format version.
+#
 class ProjectError(Exception):
     pass
 
 
 ##
 #  \brief State of the underlay image in a project.
+#
+#       It holds the calibration and the display options of the image, so that
+#       reopening a project restores the image as it was left.
 #
 @dataclass
 class ImageState:
@@ -60,6 +66,9 @@ class ImageState:
 ##
 #  \brief Content of a project.
 #
+#       This is the in-memory form of project.json, without the format header.
+#       Every field has an empty default, which describes a blank project.
+#
 @dataclass
 class ProjectData:
     ## Start position (lat, lon, zoom), or None.
@@ -79,6 +88,8 @@ class ProjectData:
 ##
 #  \brief Return the project file of a folder.
 #
+#       Only builds the path; the file may not exist.
+#
 # @param folder         project folder
 # @return               Path of project.json
 #
@@ -88,6 +99,8 @@ def project_file(folder):
 
 ##
 #  \brief Return the tile cache directory of a project.
+#
+#       Only builds the path; the directory is not created here.
 #
 # @param folder         project folder
 # @return               Path of cache/tiles
@@ -99,6 +112,8 @@ def tiles_dir(folder):
 ##
 #  \brief Return the Overpass cache directory of a project.
 #
+#       Only builds the path; the directory is not created here.
+#
 # @param folder         project folder
 # @return               Path of cache/overpass
 #
@@ -109,6 +124,8 @@ def overpass_dir(folder):
 ##
 #  \brief Tell whether a folder holds a project.
 #
+#       Only the presence of project.json is checked, not its content.
+#
 # @param folder         folder to check
 # @return               True when project.json exists
 #
@@ -118,6 +135,9 @@ def is_project(folder):
 
 ##
 #  \brief Tell whether a folder can receive a new project.
+#
+#       This avoids mixing a new project with unrelated files. A path to an
+#       existing regular file is refused.
 #
 # @param folder         folder to check
 # @return               True when it does not exist yet or is an empty
@@ -154,6 +174,9 @@ def write_project(folder, data):
 
 ##
 #  \brief Read a project file.
+#
+#       The format name and version are checked before the content is decoded.
+#       Every read or decoding error is turned into a ProjectError.
 #
 # @param folder         project folder
 # @return               ProjectData; the image path is absolute
@@ -210,6 +233,9 @@ def copy_image(source, folder):
 ##
 #  \brief Remove the image copies of a project folder.
 #
+#       Every regular file named image.* is deleted, except the one with the
+#       same name as keep.
+#
 # @param folder         project folder
 # @param keep           copy to keep (Path), or None to remove them all
 #
@@ -250,6 +276,9 @@ def move_cache(source, target):
 ##
 #  \brief Copy the content of a cache directory into another one.
 #
+#       The target is created when needed and files with the same name are
+#       overwritten. A missing source does nothing.
+#
 # @param source         cache directory to copy
 # @param target         cache directory receiving the files
 #
@@ -265,6 +294,8 @@ def copy_cache(source, target):
 ##
 #  \brief Tell whether two paths name the same existing file.
 #
+#       A missing file or any other OS error gives False instead of raising.
+#
 # @param a              first path
 # @param b              second path
 # @return               True when both exist and are the same file
@@ -278,6 +309,9 @@ def _same_file(a, b):
 
 ##
 #  \brief Convert a project to its JSON form.
+#
+#       Adds the format name and version. Values are cast to plain floats, ints
+#       and bools, and an image inside the folder is stored by its name only.
 #
 # @param folder         project folder
 # @param data           ProjectData
@@ -330,6 +364,10 @@ def _to_dict(folder, data):
 ##
 #  \brief Build a project from its JSON form.
 #
+#       Missing optional keys take their defaults and the opacity is clamped to
+#       [0, 100]. Malformed data raises KeyError, TypeError, ValueError or
+#       IndexError, which read_project() turns into a ProjectError.
+#
 # @param folder         project folder
 # @param content        dict read from project.json
 # @return               ProjectData
@@ -375,6 +413,9 @@ def _from_dict(folder, content):
 
 ##
 #  \brief Read a pair of numbers.
+#
+#       A list of another length raises ValueError, and a non-number raises
+#       TypeError or ValueError.
 #
 # @param values         list of two numbers
 # @return               (float, float)

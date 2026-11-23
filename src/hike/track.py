@@ -48,6 +48,9 @@ class Segment:
 ##
 #  \brief Return the great-circle distance between two points.
 #
+#       Assumes a spherical Earth of radius EARTH_RADIUS. The haversine term is
+#       capped at 1 to avoid a domain error from rounding.
+#
 # @param a              first point (lat, lon), degrees
 # @param b              second point (lat, lon), degrees
 # @return               distance in metres (haversine formula)
@@ -65,6 +68,9 @@ def distance_metres(a, b):
 ##
 #  \brief Format a length for display.
 #
+#       Metres are rounded to the unit, kilometres to two decimals. The text is
+#       not translated.
+#
 # @param metres         length in metres (>= 0)
 # @return               "850 m" below one kilometre, "12.34 km" above
 #
@@ -76,6 +82,9 @@ def format_length(metres):
 
 ##
 #  \brief Project a point onto a line segment, in a plane.
+#
+#       The projection is clamped to the segment ends. A zero-length segment
+#       projects every point onto its start.
 #
 # @param p              point (x, y)
 # @param a              segment start (x, y)
@@ -104,6 +113,9 @@ class Track:
     ##
     #  \brief Create an empty track.
     #
+    #       It has no listener, and new segments are straight until
+    #       default_mode is changed.
+    #
     def __init__(self):
         self._points = []
         self._segments = []
@@ -117,6 +129,9 @@ class Track:
     ##
     #  \brief Register a function called after every change.
     #
+    #       Listeners are called in registration order. There is no way to
+    #       unsubscribe.
+    #
     # @param callback       callable without argument
     #
     def subscribe(self, callback):
@@ -125,6 +140,8 @@ class Track:
     ##
     #  \brief Return the waypoints.
     #
+    #       The list is a copy, so the caller may change it freely.
+    #
     # @return               list of (lat, lon)
     #
     def points(self):
@@ -132,6 +149,8 @@ class Track:
 
     ##
     #  \brief Return the segments.
+    #
+    #       The list is a copy; the segments themselves are immutable.
     #
     # @return               list of Segment; segment i joins waypoints i and
     #                       i + 1
@@ -142,6 +161,8 @@ class Track:
     ##
     #  \brief Return the number of waypoints.
     #
+    #       An empty track is therefore false in a boolean test.
+    #
     # @return               waypoint count
     #
     def __len__(self):
@@ -149,6 +170,9 @@ class Track:
 
     ##
     #  \brief Return the total length of the track.
+    #
+    #       Sums the great-circle distances between consecutive geometry points,
+    #       so routed segments count along their path. A pending one counts straight.
     #
     # @return               length in metres, following the segment
     #                       geometries
@@ -164,6 +188,9 @@ class Track:
     ##
     #  \brief Return an immutable copy of the track, for undo.
     #
+    #       Holds the waypoints and segments as tuples. The default mode and the
+    #       listeners are not part of it.
+    #
     # @return               opaque snapshot accepted by restore()
     #
     def snapshot(self):
@@ -171,6 +198,9 @@ class Track:
 
     ##
     #  \brief Go back to a snapshot.
+    #
+    #       Replaces the waypoints and segments as they were, then notifies the
+    #       listeners.
     #
     # @param snapshot       value returned by snapshot()
     #
@@ -217,6 +247,9 @@ class Track:
     ##
     #  \brief Add a waypoint at the end of the track (F14).
     #
+    #       From the second waypoint on, a segment with the default mode joins
+    #       it to the previous one. Listeners are notified.
+    #
     # @param point          (lat, lon), degrees
     #
     def append(self, point):
@@ -246,8 +279,10 @@ class Track:
         self._notify()
 
     ##
-    #  \brief Move a waypoint; its segments are recomputed (F16), with the
-    #         current default mode.
+    #  \brief Move a waypoint; its segments are recomputed (F16).
+    #
+    #       The segments before and after the waypoint are rebuilt with the
+    #       current default mode. A bad index raises IndexError.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     # @param point          new position (lat, lon), degrees
@@ -264,7 +299,8 @@ class Track:
     ##
     #  \brief Delete a waypoint; its two segments are merged (F17).
     #
-    #       The merged segment takes the current default mode.
+    #       The merged segment takes the current default mode. At either end of
+    #       the track, the single adjacent segment is simply dropped.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     #
@@ -284,6 +320,9 @@ class Track:
 
     ##
     #  \brief Remove every waypoint.
+    #
+    #       The segments go too. Listeners are notified, even if the track was
+    #       already empty.
     #
     def clear(self):
         self._points = []
@@ -314,6 +353,9 @@ class Track:
 
     ##
     #  \brief Return the waypoint pairs of the segments waiting for a route.
+    #
+    #       Segments with the same ends share one entry, so the router computes
+    #       their route only once.
     #
     # @return               list of ((lat, lon), (lat, lon)), without
     #                       duplicates, in track order
@@ -361,6 +403,9 @@ class Track:
     ##
     #  \brief Put the failed segments back in the queue.
     #
+    #       Failed segments become PENDING again and keep their geometry.
+    #       Listeners are notified only when at least one segment changed.
+    #
     # @return               number of segments retried
     #
     def retry_failed(self):
@@ -378,6 +423,9 @@ class Track:
     ##
     #  \brief Find the waypoint closest to a world point.
     #
+    #       Waypoints are projected to world coordinates for the comparison. On a
+    #       tie, the later waypoint wins, as it is drawn on top.
+    #
     # @param x              world abscissa
     # @param y              world ordinate
     # @param tolerance      maximum distance, world units
@@ -394,6 +442,9 @@ class Track:
 
     ##
     #  \brief Find the segment passing closest to a world point.
+    #
+    #       Each piece of each segment geometry is tested in world coordinates.
+    #       The closest point is converted back to (lat, lon).
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -431,8 +482,10 @@ class Track:
         return Segment((a, b), mode, PENDING if mode == ROUTED else OK)
 
     ##
-    #  \brief Recompute one segment from its waypoints, with the current
-    #         default mode.
+    #  \brief Recompute one segment from its waypoints.
+    #
+    #       The segment takes the current default mode, so a routed one becomes
+    #       pending again. Listeners are not notified here.
     #
     # @param index          segment index, [0, len(segments) - 1]
     #
@@ -444,6 +497,9 @@ class Track:
     ##
     #  \brief Check a waypoint index.
     #
+    #       Raises IndexError when the index is outside the waypoint list.
+    #       Negative indices are refused too.
+    #
     # @param index          waypoint index
     #
     def _check_index(self, index):
@@ -453,6 +509,9 @@ class Track:
     ##
     #  \brief Call the listeners.
     #
+    #       Called after each change; an exception in a listener stops the loop
+    #       and propagates to the caller.
+    #
     def _notify(self):
         for callback in self._listeners:
             callback()
@@ -460,6 +519,9 @@ class Track:
 
 ##
 #  \brief Normalise a point to a tuple of floats.
+#
+#       This makes points from lists, numpy values or JSON compare equal to
+#       the stored waypoints.
 #
 # @param point          (lat, lon)
 # @return               (float, float)

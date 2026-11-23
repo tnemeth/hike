@@ -31,6 +31,9 @@ def track_points(track):
 ##
 #  \brief Build the GPX document of a track.
 #
+#       The whole track goes into a single trk with one trkseg, built from
+#       track_points(). The creator attribute names Hike and its version.
+#
 # @param track          hike.track.Track
 # @param name           track name; empty uses DEFAULT_TRACK_NAME
 # @param waypoints      True to add the waypoints as numbered wpt elements

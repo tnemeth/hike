@@ -15,6 +15,9 @@ MAX_LATITUDE = 85.0511287798
 ##
 #  \brief Clamp a latitude to the range covered by Web Mercator.
 #
+#       Beyond about ±85.05°, the projected y would leave the square world, and
+#       at the poles it would be infinite.
+#
 # @param lat            latitude in degrees
 # @return               latitude limited to [-MAX_LATITUDE, MAX_LATITUDE]
 #
@@ -24,6 +27,9 @@ def clamp_latitude(lat):
 
 ##
 #  \brief Project geographic coordinates to world coordinates.
+#
+#       Uses the spherical Web Mercator formulas: x is linear in longitude, y is
+#       derived from the sine of the clamped latitude and grows southwards.
 #
 # @param lat            latitude in degrees; clamped to ±MAX_LATITUDE
 # @param lon            longitude in degrees, [-180, 180]
@@ -39,6 +45,9 @@ def latlon_to_world(lat, lon):
 ##
 #  \brief Convert world coordinates back to geographic coordinates.
 #
+#       This is the inverse of latlon_to_world(). Values outside the world are
+#       not clamped, so the longitude may leave [-180, 180].
+#
 # @param x              world abscissa, [0, TILE_SIZE]
 # @param y              world ordinate, [0, TILE_SIZE]
 # @return               (lat, lon) in degrees
@@ -53,6 +62,8 @@ def world_to_latlon(x, y):
 ##
 #  \brief Clamp a zoom level to the supported range.
 #
+#       A fractional zoom is truncated towards zero before clamping.
+#
 # @param zoom           requested zoom level
 # @return               integer zoom level in [MIN_ZOOM, MAX_ZOOM]
 #
@@ -63,6 +74,9 @@ def clamp_zoom(zoom):
 ##
 #  \brief Return the number of screen pixels per world unit.
 #
+#       Each zoom level doubles the scale. The result is a float, ready for use
+#       in coordinate arithmetic.
+#
 # @param zoom           zoom level, [MIN_ZOOM, MAX_ZOOM]
 # @return               scale factor 2**zoom
 #
@@ -72,6 +86,9 @@ def zoom_scale(zoom):
 
 ##
 #  \brief Return the world-coordinate rectangle covered by a tile.
+#
+#       Tiles are square, so a single size gives both width and height. The
+#       indices are not checked against the zoom level.
 #
 # @param zoom           zoom level of the tile
 # @param x              tile column, [0, 2**zoom - 1]
@@ -112,6 +129,9 @@ def tile_range(left, top, right, bottom, zoom):
 
 ##
 #  \brief Find the largest zoom level at which a rectangle fits a viewport.
+#
+#       Zoom levels are tried from MAX_ZOOM downwards. When nothing fits, the
+#       result is MIN_ZOOM.
 #
 # @param width          rectangle width, world units (> 0)
 # @param height         rectangle height, world units (> 0)

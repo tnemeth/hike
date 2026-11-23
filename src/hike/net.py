@@ -34,7 +34,11 @@ def thread_session():
 
 
 ##
-#  \brief Perform a GET request and return the response body.
+#  \brief Perform a GET request and return the checked response.
+#
+#       The connection timeout is CONNECT_TIMEOUT. An HTTP error status raises
+#       requests.HTTPError, and network failures raise the matching requests
+#       exception; nothing is caught here.
 #
 # @param url            absolute URL
 # @param params         optional query parameters (dict)
