@@ -7,6 +7,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from hike.jobs import JobReporter
 from hike.net import http_get
 from hike.qt import QtCore, Signal
 
@@ -101,7 +102,7 @@ def search_places(query, session=None, limit=DEFAULT_LIMIT, min_interval=MIN_INT
 #  \brief Background job running one search.
 #
 #       It runs in the PlaceSearch thread pool and reports back through the
-#       owner's internal signal, never by touching the GUI directly.
+#       owner's JobReporter, never by touching the GUI directly.
 #
 class _SearchJob(QtCore.QRunnable):
     ##
@@ -115,6 +116,7 @@ class _SearchJob(QtCore.QRunnable):
     def __init__(self, owner, query):
         super().__init__()
         self._owner = owner
+        self._reporter = owner._reporter
         self._query = query
 
     ##
@@ -124,11 +126,13 @@ class _SearchJob(QtCore.QRunnable):
     #       error message, or as the exception type name when the message is empty.
     #
     def run(self):
+        done = self._reporter.done
         try:
             places = self._owner._search(self._query)
-            self._owner._job_done.emit(self._query, places, "")
         except Exception as error:  # noqa: BLE001 - reported to the GUI
-            self._owner._job_done.emit(self._query, [], str(error) or type(error).__name__)
+            done.emit(self._query, [], str(error) or type(error).__name__)
+            return
+        done.emit(self._query, places, "")
 
 
 ##
@@ -142,8 +146,6 @@ class PlaceSearch(QtCore.QObject):
     finished = Signal(str, object)
     ## Emitted with (query, message) when a search fails.
     failed = Signal(str, str)
-    # Internal: worker thread → GUI thread, (query, places, error).
-    _job_done = Signal(str, object, str)
 
     ##
     #  \brief Create the search service.
@@ -160,7 +162,8 @@ class PlaceSearch(QtCore.QObject):
         self._search = search or search_places
         self._pool = QtCore.QThreadPool(self)
         self._pool.setMaxThreadCount(1)
-        self._job_done.connect(self._on_job_done)
+        self._reporter = JobReporter()
+        self._reporter.done.connect(self._on_job_done)
 
     ##
     #  \brief Start a search in the background.

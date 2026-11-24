@@ -6,6 +6,7 @@
 import threading
 from pathlib import Path
 
+from hike.jobs import JobReporter
 from hike.net import http_get
 from hike.qt import QtCore, Signal
 
@@ -93,19 +94,6 @@ class TileCache:
 
 
 ##
-#  \brief Carrier of the job results, from the workers to the GUI thread.
-#
-#       It has no parent, and the loader and its jobs keep it alive. When the
-#       loader is deleted while a job still runs (window closed during a
-#       download), the job still emits on a living object; Qt has dropped the
-#       connection to the deleted loader, so the result is simply lost.
-#
-class _JobReporter(QtCore.QObject):
-    ## Emitted with (key, data or None, error) when a job ends.
-    done = Signal(object, object, str)
-
-
-##
 #  \brief Background job downloading one tile.
 #
 #       It runs in the TileLoader thread pool and reports back through the
@@ -184,7 +172,7 @@ class TileLoader(QtCore.QObject):
         self._wanted = set()
         self._pending = set()
         self._failed = set()
-        self._reporter = _JobReporter()
+        self._reporter = JobReporter()
         self._reporter.done.connect(self._on_job_done)
 
     ##

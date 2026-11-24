@@ -9,6 +9,7 @@ import json
 import threading
 
 from hike import messages, routing
+from hike.jobs import JobReporter
 from hike.qt import QtCore, Signal
 
 # Delay without track change before routes are requested, milliseconds.
@@ -19,7 +20,7 @@ DEBOUNCE_MS = 300
 #  \brief Background job computing one route.
 #
 #       Runs in the router's thread pool and reports through the router's
-#       internal _job_done signal, which crosses back to the GUI thread.
+#       JobReporter, whose signal crosses back to the GUI thread.
 #
 class _RouteJob(QtCore.QRunnable):
     ##
@@ -33,6 +34,7 @@ class _RouteJob(QtCore.QRunnable):
     def __init__(self, router, key):
         super().__init__()
         self._router = router
+        self._reporter = router._reporter
         self._key = key
 
     ##
@@ -44,17 +46,20 @@ class _RouteJob(QtCore.QRunnable):
     #
     def run(self):
         router = self._router
+        done = self._reporter.done
         if not router._still_wanted(self._key):
-            router._job_done.emit(self._key, None, "")
+            done.emit(self._key, None, "")
             return
         try:
             geometry = routing.compute_route(*self._key, router._load_cell)
-            router._job_done.emit(self._key, geometry, "")
         except routing.NoRoute as error:
-            router._job_done.emit(self._key, None, str(error))
+            done.emit(self._key, None, str(error))
+            return
         except Exception as error:  # noqa: BLE001 - reported to the GUI
             message = str(error) or type(error).__name__
-            router._job_done.emit(self._key, None, f"routing failed: {message}")
+            done.emit(self._key, None, f"routing failed: {message}")
+            return
+        done.emit(self._key, geometry, "")
 
 
 ##
@@ -69,8 +74,6 @@ class Router(QtCore.QObject):
     #  ((lat, lon), (lat, lon)); geometry is a tuple of (lat, lon), or None
     #  with an error message. A skipped request has neither.
     finished = Signal(object, object, str)
-    # Internal: worker thread → GUI thread, (key, geometry, error).
-    _job_done = Signal(object, object, str)
 
     ##
     #  \brief Create a router.
@@ -93,7 +96,8 @@ class Router(QtCore.QObject):
         self._wanted = set()
         self._pending = set()
         self._routes = {}
-        self._job_done.connect(self._on_job_done)
+        self._reporter = JobReporter()
+        self._reporter.done.connect(self._on_job_done)
 
     ##
     #  \brief Store the next downloads in another cache (project change).
