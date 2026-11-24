@@ -7,11 +7,15 @@ from hike.track import (
     FAILED,
     IMPORTED,
     OK,
+    OTHER,
     PENDING,
     ROUTED,
     STRAIGHT,
+    Mark,
+    Poi,
     Segment,
     Track,
+    as_mark,
     distance_metres,
     format_length,
 )
@@ -396,3 +400,114 @@ def test_unknown_mode_loads_straight():
     track = Track()
     track.load([A, B], [("teleport", (A, C, B))])
     assert track.segments() == [Segment((A, B))]
+
+
+PASS = Mark("Col de la Croix", "pass")
+SPRING = Mark("Source", "water")
+
+
+##
+#  \brief as_mark() strips the name and turns an unknown kind into OTHER.
+#
+def test_as_mark():
+    assert as_mark(None) is None
+    assert as_mark(Mark("  Pont  ", "bridge")) == Mark("Pont", "bridge")
+    assert as_mark(Mark("X", "volcano")) == Mark("X", OTHER)
+
+
+##
+#  \brief Marks follow their waypoints through the track operations.
+#
+def test_marks_follow_waypoints():
+    track = make_track(A, B, C)
+    assert track.marks() == [None, None, None]
+    assert track.set_mark(1, PASS)
+    assert not track.set_mark(1, PASS)
+    track.insert(1, (45.0, 5.05))
+    assert track.marks() == [None, None, PASS, None]
+    track.move(2, (45.01, 5.1))
+    assert track.marks()[2] == PASS
+    track.append(D)
+    assert track.marks() == [None, None, PASS, None, None]
+    track.remove(1)
+    assert track.marks() == [None, PASS, None, None]
+    assert track.set_mark(1, None)
+    assert track.marks() == [None, None, None, None]
+    with pytest.raises(IndexError):
+        track.set_mark(4, PASS)
+
+
+##
+#  \brief load() keeps marks matching the waypoints and drops the others.
+#
+def test_load_marks():
+    track = Track()
+    track.load([A, B], [(STRAIGHT, (A, B))], [PASS, None], [Poi(C, SPRING)])
+    assert track.marks() == [PASS, None]
+    assert track.pois() == [Poi(C, SPRING)]
+    track.load([A, B], [(STRAIGHT, (A, B))], [PASS])
+    assert track.marks() == [None, None]
+    assert track.pois() == []
+
+
+##
+#  \brief Points of interest can be added, changed, moved and deleted.
+#
+def test_pois():
+    track = make_track(A, B)
+    calls = []
+    track.subscribe(lambda: calls.append(1))
+    assert track.add_poi([45.05, 5.05], SPRING) == 0
+    assert track.pois() == [Poi((45.05, 5.05), SPRING)]
+    assert track.set_poi_mark(0, PASS)
+    assert not track.set_poi_mark(0, PASS)
+    track.move_poi(0, C)
+    assert track.pois() == [Poi(C, PASS)]
+    track.remove_poi(0)
+    assert track.pois() == []
+    assert len(calls) == 4
+    with pytest.raises(IndexError):
+        track.remove_poi(0)
+
+
+##
+#  \brief nearest_poi() finds a point of interest within the tolerance.
+#
+def test_nearest_poi():
+    track = Track()
+    track.add_poi(A, SPRING)
+    track.add_poi(C, PASS)
+    x, y = geo.latlon_to_world(*C)
+    assert track.nearest_poi(x + 1e-6, y, 1e-5) == 1
+    assert track.nearest_poi(x + 1.0, y, 1e-5) is None
+
+
+##
+#  \brief Snapshots hold the marks and points of interest; clear() empties both.
+#
+def test_snapshot_marks_and_clear():
+    track = make_track(A, B)
+    track.set_mark(0, PASS)
+    track.add_poi(C, SPRING)
+    snapshot = track.snapshot()
+    track.clear()
+    assert track.marks() == [] and track.pois() == []
+    track.restore(snapshot)
+    assert track.marks() == [PASS, None]
+    assert track.pois() == [Poi(C, SPRING)]
+
+
+##
+#  \brief extend() adds the marks and points of interest after the current ones.
+#
+def test_extend_marks_and_pois():
+    track = make_track(A, B)
+    track.add_poi(D, SPRING)
+    track.extend([C, D], [(STRAIGHT, (C, D))], STRAIGHT, [PASS, None], [Poi(A, PASS)])
+    assert track.marks() == [None, None, PASS, None]
+    assert track.pois() == [Poi(D, SPRING), Poi(A, PASS)]
+    empty = Track()
+    empty.add_poi(D, SPRING)
+    empty.extend([C, D], [(STRAIGHT, (C, D))], STRAIGHT, [None, PASS])
+    assert empty.marks() == [None, PASS]
+    assert empty.pois() == [Poi(D, SPRING)]

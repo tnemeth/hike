@@ -10,6 +10,10 @@
 # segment keeps the geometry read from a GPX file; moving one of its
 # waypoints turns it into a routed segment.
 #
+# A waypoint may carry a mark: a name and a kind (summit, bridge…). Points of
+# interest (POI) are marked points off the track; they do not shape it but
+# belong to it, so that undo, projects and GPX files keep them together.
+#
 # This module does not use Qt, so it can be tested without a display.
 
 import math
@@ -31,6 +35,23 @@ FAILED = "failed"
 # Mean Earth radius, metres (IUGG).
 EARTH_RADIUS = 6371008.8
 
+# Kinds of marked points, in menu order, with their GPX symbol (Garmin
+# names, read by most GPS units and applications).
+KINDS = {
+    "pass": "Summit",
+    "summit": "Summit",
+    "crossing": "Crossing",
+    "bridge": "Bridge",
+    "water": "Drinking Water",
+    "shelter": "Lodge",
+    "viewpoint": "Scenic Area",
+    "parking": "Parking Area",
+    "campsite": "Campground",
+    "danger": "Danger Area",
+    "other": "Flag, Blue",
+}
+OTHER = "other"
+
 
 ##
 #  \brief Part of the track between two consecutive waypoints.
@@ -46,6 +67,45 @@ class Segment:
     ## Route status: OK, PENDING (waiting for its route) or FAILED (no
     #  route found, shown as a straight line).
     status: str = OK
+
+
+##
+#  \brief Name and kind of a marked point.
+#
+#       The name may be empty: a bridge without name is still a bridge.
+#
+@dataclass(frozen=True)
+class Mark:
+    ## Name shown on the map, possibly empty.
+    name: str = ""
+    ## Kind, a key of KINDS.
+    kind: str = OTHER
+
+
+##
+#  \brief Point of interest: a marked point off the track.
+#
+@dataclass(frozen=True)
+class Poi:
+    ## Position (lat, lon), degrees.
+    point: tuple
+    ## Mark of the point.
+    mark: Mark
+
+
+##
+#  \brief Return a mark with a known kind.
+#
+#       An unknown kind becomes OTHER, and the name is stripped.
+#
+# @param mark           Mark, or None
+# @return               Mark, or None
+#
+def as_mark(mark):
+    if mark is None:
+        return None
+    kind = mark.kind if mark.kind in KINDS else OTHER
+    return Mark(str(mark.name).strip(), kind)
 
 
 ##
@@ -174,6 +234,8 @@ class Track:
     def __init__(self):
         self._points = []
         self._segments = []
+        self._marks = []
+        self._pois = []
         self._listeners = []
         ## Mode of the segments built by append(), insert(), move() and
         #  remove(): STRAIGHT or ROUTED ("Follow paths" action).
@@ -214,6 +276,22 @@ class Track:
         return list(self._segments)
 
     ##
+    #  \brief Return the marks of the waypoints.
+    #
+    # @return               list of Mark or None, one per waypoint
+    #
+    def marks(self):
+        return list(self._marks)
+
+    ##
+    #  \brief Return the points of interest.
+    #
+    # @return               list of Poi
+    #
+    def pois(self):
+        return list(self._pois)
+
+    ##
     #  \brief Return the number of waypoints.
     #
     #       An empty track is therefore false in a boolean test.
@@ -243,40 +321,45 @@ class Track:
     ##
     #  \brief Return an immutable copy of the track, for undo.
     #
-    #       Holds the waypoints and segments as tuples. The default mode and the
-    #       listeners are not part of it.
+    #       Holds the waypoints, segments, marks and points of interest as
+    #       tuples. The default mode and the listeners are not part of it.
     #
     # @return               opaque snapshot accepted by restore()
     #
     def snapshot(self):
-        return tuple(self._points), tuple(self._segments)
+        return tuple(self._points), tuple(self._segments), tuple(self._marks), tuple(self._pois)
 
     ##
     #  \brief Go back to a snapshot.
     #
-    #       Replaces the waypoints and segments as they were, then notifies the
-    #       listeners.
+    #       Replaces the waypoints, segments, marks and points of interest as
+    #       they were, then notifies the listeners.
     #
     # @param snapshot       value returned by snapshot()
     #
     def restore(self, snapshot):
-        points, segments = snapshot
+        points, segments, marks, pois = snapshot
         self._points = list(points)
         self._segments = list(segments)
+        self._marks = list(marks)
+        self._pois = list(pois)
         self._notify()
 
     ##
     #  \brief Replace the whole track (project loading).
     #
     #       Segments that do not match the waypoints are rebuilt as straight
-    #       lines. A segment of unknown mode becomes a straight line.
+    #       lines. A segment of unknown mode becomes a straight line. Marks
+    #       that do not match the waypoints are dropped.
     #
     # @param points         waypoints, list of (lat, lon)
     # @param segments       list of (mode, geometry) or (mode, geometry,
     #                       status); geometry is a sequence of (lat, lon)
     #                       from one waypoint to the next
+    # @param marks          Mark or None for each waypoint; None for none
+    # @param pois           points of interest, sequence of Poi
     #
-    def load(self, points, segments):
+    def load(self, points, segments, marks=None, pois=()):
         points = [_as_point(point) for point in points]
         built = []
         for mode, geometry, *status in segments:
@@ -297,6 +380,8 @@ class Track:
             ]
         self._points = points
         self._segments = built
+        self._marks = _aligned_marks(marks, len(points))
+        self._pois = [_as_poi(poi) for poi in pois]
         self._notify()
 
     # ------------------------------------------------------------ operations
@@ -314,6 +399,7 @@ class Track:
         if self._points:
             self._segments.append(self._make_segment(self._points[-1], point, self.default_mode))
         self._points.append(point)
+        self._marks.append(None)
         self._notify()
 
     ##
@@ -341,6 +427,7 @@ class Track:
             after = self._make_segment(point, self._points[index], self.default_mode)
         self._segments[index - 1 : index] = [before, after]
         self._points.insert(index, point)
+        self._marks.insert(index, None)
         self._notify()
 
     ##
@@ -367,13 +454,15 @@ class Track:
     #
     #       The merged segment takes the current default mode; two imported
     #       segments are joined end to end and stay imported. At either end of
-    #       the track, the single adjacent segment is simply dropped.
+    #       the track, the single adjacent segment is simply dropped. The mark
+    #       of the waypoint goes with it.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     #
     def remove(self, index):
         self._check_index(index)
         del self._points[index]
+        del self._marks[index]
         if index == 0:
             del self._segments[:1]
         elif index > len(self._segments) - 1:
@@ -390,39 +479,115 @@ class Track:
         self._notify()
 
     ##
-    #  \brief Remove every waypoint.
+    #  \brief Remove every waypoint and point of interest.
     #
-    #       The segments go too. Listeners are notified, even if the track was
-    #       already empty.
+    #       The segments and marks go too. Listeners are notified, even if
+    #       the track was already empty.
     #
     def clear(self):
         self._points = []
         self._segments = []
+        self._marks = []
+        self._pois = []
         self._notify()
 
     ##
     #  \brief Add a whole track at the end (GPX import).
     #
-    #       The added segments are checked as in load(). The last waypoint
-    #       and the first added one are joined by a segment of the given
-    #       mode. Listeners are notified once.
+    #       The added segments and marks are checked as in load(). The last
+    #       waypoint and the first added one are joined by a segment of the
+    #       given mode. The points of interest are added to the current ones.
+    #       Listeners are notified once.
     #
     # @param points         waypoints to add, list of (lat, lon)
     # @param segments       their segments, as for load()
     # @param join_mode      mode of the joining segment: STRAIGHT or ROUTED
+    # @param marks          their marks, as for load()
+    # @param pois           points of interest to add, sequence of Poi
     #
-    def extend(self, points, segments, join_mode):
-        if not self._points:
-            self.load(points, segments)
-            return
+    def extend(self, points, segments, join_mode, marks=None, pois=()):
         added = Track()
-        added.load(points, segments)
-        if not added._points:
+        added.load(points, segments, marks, pois)
+        if not added._points and not added._pois:
             return
-        join = self._make_segment(self._points[-1], added._points[0], join_mode)
-        self._points.extend(added._points)
-        self._segments.append(join)
-        self._segments.extend(added._segments)
+        if not self._points:
+            self._points = added._points
+            self._segments = added._segments
+            self._marks = added._marks
+        elif added._points:
+            join = self._make_segment(self._points[-1], added._points[0], join_mode)
+            self._points.extend(added._points)
+            self._segments.append(join)
+            self._segments.extend(added._segments)
+            self._marks.extend(added._marks)
+        self._pois.extend(added._pois)
+        self._notify()
+
+    # ----------------------------------------------------------------- marks
+
+    ##
+    #  \brief Give a mark to a waypoint, or take it away.
+    #
+    # @param index          waypoint index, [0, len(track) - 1]
+    # @param mark           Mark, or None to remove the mark
+    # @return               True when the mark changed
+    #
+    def set_mark(self, index, mark):
+        self._check_index(index)
+        mark = as_mark(mark)
+        if self._marks[index] == mark:
+            return False
+        self._marks[index] = mark
+        self._notify()
+        return True
+
+    ##
+    #  \brief Add a point of interest.
+    #
+    # @param point          (lat, lon), degrees
+    # @param mark           Mark of the point
+    # @return               index of the new point of interest
+    #
+    def add_poi(self, point, mark):
+        self._pois.append(_as_poi(Poi(point, mark)))
+        self._notify()
+        return len(self._pois) - 1
+
+    ##
+    #  \brief Change the mark of a point of interest.
+    #
+    # @param index          index of the point of interest
+    # @param mark           new Mark
+    # @return               True when the mark changed
+    #
+    def set_poi_mark(self, index, mark):
+        self._check_poi(index)
+        poi = _as_poi(Poi(self._pois[index].point, mark))
+        if poi == self._pois[index]:
+            return False
+        self._pois[index] = poi
+        self._notify()
+        return True
+
+    ##
+    #  \brief Move a point of interest.
+    #
+    # @param index          index of the point of interest
+    # @param point          new position (lat, lon), degrees
+    #
+    def move_poi(self, index, point):
+        self._check_poi(index)
+        self._pois[index] = Poi(_as_point(point), self._pois[index].mark)
+        self._notify()
+
+    ##
+    #  \brief Delete a point of interest.
+    #
+    # @param index          index of the point of interest
+    #
+    def remove_poi(self, index):
+        self._check_poi(index)
+        del self._pois[index]
         self._notify()
 
     # --------------------------------------------------------------- routing
@@ -537,6 +702,25 @@ class Track:
         return best
 
     ##
+    #  \brief Find the point of interest closest to a world point.
+    #
+    #       Works as nearest_point(); on a tie, the later point wins.
+    #
+    # @param x              world abscissa
+    # @param y              world ordinate
+    # @param tolerance      maximum distance, world units
+    # @return               index of the point of interest, or None
+    #
+    def nearest_poi(self, x, y, tolerance):
+        best, best_d2 = None, tolerance * tolerance
+        for index, poi in enumerate(self._pois):
+            px, py = geo.latlon_to_world(*poi.point)
+            d2 = (px - x) ** 2 + (py - y) ** 2
+            if d2 <= best_d2:
+                best, best_d2 = index, d2
+        return best
+
+    ##
     #  \brief Find the segment passing closest to a world point.
     #
     #       Each piece of each segment geometry is tested in world coordinates.
@@ -605,6 +789,17 @@ class Track:
             raise IndexError(f"no waypoint at index {index}")
 
     ##
+    #  \brief Check a point of interest index.
+    #
+    #       Raises IndexError when the index is outside the list.
+    #
+    # @param index          index of a point of interest
+    #
+    def _check_poi(self, index):
+        if not 0 <= index < len(self._pois):
+            raise IndexError(f"no point of interest at index {index}")
+
+    ##
     #  \brief Call the listeners.
     #
     #       Called after each change; an exception in a listener stops the loop
@@ -627,3 +822,28 @@ class Track:
 def _as_point(point):
     lat, lon = point
     return float(lat), float(lon)
+
+
+##
+#  \brief Return a point of interest with a normalised point and mark.
+#
+# @param poi            Poi
+# @return               Poi
+#
+def _as_poi(poi):
+    return Poi(_as_point(poi.point), as_mark(poi.mark) or Mark())
+
+
+##
+#  \brief Return one mark per waypoint.
+#
+#       A list of another length is dropped: the waypoints get no mark.
+#
+# @param marks          sequence of Mark or None, or None
+# @param count          waypoint count
+# @return               list of Mark or None, of length count
+#
+def _aligned_marks(marks, count):
+    if marks is None or len(marks) != count:
+        return [None] * count
+    return [as_mark(mark) for mark in marks]
