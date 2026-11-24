@@ -1366,10 +1366,13 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Follow the selection of the track editor.
     #
-    #       "Delete selected point" is enabled only with a selection.
+    #       The map rings the selected point, and "Delete selected point" is
+    #       enabled only with a selection.
     #
     def _on_selection_changed(self):
-        self.delete_point_action.setEnabled(self.track_editor.selection is not None)
+        selection = self.track_editor.selection
+        self.track_layer.set_selection(selection)
+        self.delete_point_action.setEnabled(selection is not None)
 
     ##
     #  \brief Turn the "Draw track" mode on or off.

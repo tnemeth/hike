@@ -6,10 +6,10 @@ import pytest
 pytest.importorskip("pytestqt")
 
 from hike import geo  # noqa: E402
-from hike.dialogs import MarkDialog, kind_label  # noqa: E402
+from hike.dialogs import MarkDialog, kind_label, mark_icon  # noqa: E402
 from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
-from hike.track import IMPORTED, KINDS, ROUTED, STRAIGHT, Mark, Track  # noqa: E402
+from hike.track import IMPORTED, KINDS, ROUTED, STRAIGHT, Mark, Poi, Track  # noqa: E402
 from hike.track_layer import (  # noqa: E402
     DELETE,
     END_COLOR,
@@ -20,6 +20,7 @@ from hike.track_layer import (  # noqa: E402
     PENDING_COLOR,
     POI,
     START_COLOR,
+    SYMBOL_SIZE,
     UNNAME,
     WAYPOINT,
     TrackEditor,
@@ -183,7 +184,56 @@ def test_layer_items(qapp):
     assert discs[-1].brush().color() == QtGui.QColor(END_COLOR)
     assert len(layer.line_items()) == 2
     track.clear()
-    assert scene.items() == [layer.marker]
+    assert set(scene.items()) == {layer.marker, layer.ring}
+
+
+##
+#  \brief Marked waypoints show their symbol and name, points of interest a badge.
+#
+#       Points without name have no label. Every kind has its icon.
+#
+# @param qapp           QApplication fixture from pytest-qt
+#
+def test_mark_items(qapp):
+    scene = QtWidgets.QGraphicsScene()
+    track = Track()
+    layer = TrackLayer(track, scene)
+    track.load(
+        [(45.0, 5.0), (45.0, 5.1), (45.1, 5.1)],
+        [],
+        [None, Mark("Col du Coq", "pass"), Mark("", "bridge")],
+        [Poi((45.05, 5.0), Mark("Source", "water"))],
+    )
+    symbols = layer.symbol_items()
+    assert len(symbols) == 2
+    assert all(not symbol.pixmap().isNull() for symbol in symbols)
+    assert symbols[0].pos() == QtCore.QPointF(*geo.latlon_to_world(45.0, 5.1))
+    labels = [item.childItems()[0].text() for item in layer.label_items()]
+    assert labels == ["Col du Coq", "Source"]
+    badges = layer.poi_items()
+    assert len(badges) == 1
+    assert badges[0].pos() == QtCore.QPointF(*geo.latlon_to_world(45.05, 5.0))
+    assert len(layer.point_items()) == 3
+    track.set_mark(1, Mark("x" * 50, "pass"))
+    assert layer.label_items()[0].childItems()[0].text() == "x" * 29 + "…"
+    for kind in KINDS:
+        assert not mark_icon(kind).pixmap(SYMBOL_SIZE, SYMBOL_SIZE).isNull()
+
+
+##
+#  \brief The selected point is ringed on the map.
+#
+# @param drawn          window with three waypoints
+#
+def test_selection_ring(drawn):
+    window, positions = drawn
+    ring = window.track_layer.ring
+    assert not ring.isVisible()
+    click(window.map_view, positions[2])
+    assert ring.isVisible()
+    assert ring.pos() == QtCore.QPointF(*geo.latlon_to_world(*window.track.points()[2]))
+    window.cancel_pair_action.trigger()
+    assert not ring.isVisible()
 
 
 ##

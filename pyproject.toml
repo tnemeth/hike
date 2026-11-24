@@ -33,7 +33,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-hike = ["translations/*.qm", "icons/*.svg"]
+hike = ["translations/*.qm", "icons/*.svg", "icons/marks/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

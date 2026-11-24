@@ -1,8 +1,30 @@
 # Small dialogs of the main window.
 
+from pathlib import Path
+
 from hike import geo
-from hike.qt import QtCore, QtWidgets
+from hike.qt import QtCore, QtGui, QtWidgets
 from hike.track import KINDS, OTHER, Mark
+
+# Folder of the icons of the kinds of marks, one <kind>.svg each.
+MARK_ICONS_DIR = Path(__file__).resolve().parent / "icons" / "marks"
+_icons = {}
+
+
+##
+#  \brief Return the icon of a kind of mark.
+#
+#       Icons are loaded once, then kept.
+#
+# @param kind           key of hike.track.KINDS; an unknown one counts as
+#                       OTHER
+# @return               QIcon
+#
+def mark_icon(kind):
+    kind = kind if kind in KINDS else OTHER
+    if kind not in _icons:
+        _icons[kind] = QtGui.QIcon(str(MARK_ICONS_DIR / f"{kind}.svg"))
+    return _icons[kind]
 
 
 ##
@@ -54,7 +76,7 @@ class MarkDialog(QtWidgets.QDialog):
         self.name_edit = QtWidgets.QLineEdit(mark.name, self)
         self.kind_box = QtWidgets.QComboBox(self)
         for kind in KINDS:
-            self.kind_box.addItem(kind_label(kind), kind)
+            self.kind_box.addItem(mark_icon(kind), kind_label(kind), kind)
         self.kind_box.setCurrentIndex(max(0, self.kind_box.findData(mark.kind)))
 
         buttons = QtWidgets.QDialogButtonBox(

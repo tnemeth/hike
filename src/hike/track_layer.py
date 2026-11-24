@@ -4,7 +4,7 @@
 # gestures into track operations, each one pushed to an undo stack.
 
 from hike import geo
-from hike.dialogs import MarkDialog
+from hike.dialogs import MarkDialog, mark_icon
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand, Signal
 from hike.track import FAILED, IMPORTED, PENDING, ROUTED, STRAIGHT
 
@@ -13,7 +13,20 @@ Qt = QtCore.Qt
 # Stacking order: above the map tiles, below the calibration markers.
 Z_TRACK_LINE = 5.0
 Z_TRACK_POINTS = 6.0
+Z_MARKS = 6.3
+Z_SELECTION = 6.6
 Z_MARKER = 7.0
+# Symbols of the marked points, screen pixels; a point of interest shows its
+# symbol on a white badge.
+SYMBOL_SIZE = 20
+BADGE_RADIUS = 13
+# Name labels: text colour, background opacity (0-255), longest name shown.
+LABEL_COLOR = "#222222"
+LABEL_ALPHA = 200
+LABEL_MAX_LENGTH = 30
+# Ring around the selected point.
+SELECTION_COLOR = "#1f78b4"
+SELECTION_WIDTH = 3
 LINE_COLOR = "#e6550d"
 LINE_WIDTH = 3
 # Segment waiting for its route: dotted grey. No route found: dashed red.
@@ -110,12 +123,31 @@ class TrackLayer(QtCore.QObject):
         self._track = track
         self._scene = scene
         self._items = []
+        self._lines = []
+        self._discs = []
+        self._symbols = []
+        self._labels = []
+        self._pois = []
+        self._selection = None
         ## Position marker (QGraphicsEllipseItem), hidden until show_marker().
         self.marker = _make_marker()
         self.marker.hide()
         scene.addItem(self.marker)
+        ## Ring around the selected point, hidden without selection.
+        self.ring = _make_ring()
+        self.ring.hide()
+        scene.addItem(self.ring)
         track.subscribe(self.refresh)
         self.refresh()
+
+    ##
+    #  \brief Show which point is selected.
+    #
+    # @param selection      (WAYPOINT or POI, index), or None
+    #
+    def set_selection(self, selection):
+        self._selection = selection
+        self._place_ring()
 
     ##
     #  \brief Show the position marker at a place of the track.
@@ -138,34 +170,67 @@ class TrackLayer(QtCore.QObject):
     ##
     #  \brief Return the waypoint discs, in track order.
     #
-    #       The discs are picked out of the layer items by their type.
-    #
     # @return               list of QGraphicsEllipseItem
     #
     def point_items(self):
-        return [item for item in self._items if isinstance(item, QtWidgets.QGraphicsEllipseItem)]
+        return list(self._discs)
 
     ##
     #  \brief Return the line items, one per segment.
     #
-    #       The lines are picked out of the layer items by their type.
-    #
     # @return               list of QGraphicsPathItem, in track order
     #
     def line_items(self):
-        return [item for item in self._items if isinstance(item, QtWidgets.QGraphicsPathItem)]
+        return list(self._lines)
+
+    ##
+    #  \brief Return the symbols of the marked waypoints, in track order.
+    #
+    # @return               list of QGraphicsPixmapItem
+    #
+    def symbol_items(self):
+        return list(self._symbols)
+
+    ##
+    #  \brief Return the name labels of the marked waypoints and points of
+    #         interest, waypoints first.
+    #
+    #       Points without name have no label.
+    #
+    # @return               list of QGraphicsRectItem, each holding a
+    #                       QGraphicsSimpleTextItem
+    #
+    def label_items(self):
+        return list(self._labels)
+
+    ##
+    #  \brief Return the badges of the points of interest, in order.
+    #
+    # @return               list of QGraphicsEllipseItem, each holding the
+    #                       symbol as a child QGraphicsPixmapItem
+    #
+    def poi_items(self):
+        return list(self._pois)
 
     ##
     #  \brief Rebuild every item from the track.
     #
     #       Old items are removed from the scene. Each segment geometry
     #       becomes a path in world coordinates, styled by its status. Then
-    #       one disc per waypoint is added: green start, red end, white between.
+    #       one disc per waypoint is added: green start, red end, white
+    #       between. A marked waypoint gets its symbol above the disc, and
+    #       its name beside the symbol. A point of interest is drawn as its
+    #       symbol on a white badge, with its name beside it.
     #
     def refresh(self):
         for item in self._items:
             self._scene.removeItem(item)
         self._items = []
+        self._lines = []
+        self._discs = []
+        self._symbols = []
+        self._labels = []
+        self._pois = []
 
         for segment in self._track.segments():
             world = [geo.latlon_to_world(*point) for point in segment.geometry]
@@ -176,7 +241,7 @@ class TrackLayer(QtCore.QObject):
             item = QtWidgets.QGraphicsPathItem(path)
             item.setPen(_segment_pen(segment))
             item.setZValue(Z_TRACK_LINE)
-            self._add(item)
+            self._lines.append(self._add(item))
 
         points = self._track.points()
         last = len(points) - 1
@@ -187,7 +252,45 @@ class TrackLayer(QtCore.QObject):
                 color = END_COLOR
             else:
                 color = MIDDLE_COLOR
-            self._add(_make_disc(color, geo.latlon_to_world(*point)))
+            self._discs.append(self._add(_make_disc(color, geo.latlon_to_world(*point))))
+
+        for point, mark in zip(points, self._track.marks(), strict=True):
+            if mark is None:
+                continue
+            world = geo.latlon_to_world(*point)
+            top = -POINT_RADIUS - SYMBOL_SIZE - 1
+            self._symbols.append(self._add(_make_symbol(mark.kind, world, top)))
+            if mark.name:
+                label = _make_label(mark.name, world, SYMBOL_SIZE / 2 + 2, top)
+                self._labels.append(self._add(label))
+
+        for poi in self._track.pois():
+            world = geo.latlon_to_world(*poi.point)
+            self._pois.append(self._add(_make_badge(poi.mark.kind, world)))
+            if poi.mark.name:
+                label = _make_label(poi.mark.name, world, BADGE_RADIUS + 2, -SYMBOL_SIZE / 2)
+                self._labels.append(self._add(label))
+
+        self._place_ring()
+
+    ##
+    #  \brief Put the selection ring around the selected point.
+    #
+    #       The ring is hidden without selection, or when the selected point
+    #       no longer exists.
+    #
+    def _place_ring(self):
+        kind, index = self._selection or (None, None)
+        if kind == POI and index < len(self._track.pois()):
+            point, radius = self._track.pois()[index].point, BADGE_RADIUS + 4
+        elif kind == WAYPOINT and index < len(self._track):
+            point, radius = self._track.points()[index], POINT_RADIUS + 4
+        else:
+            self.ring.hide()
+            return
+        self.ring.setRect(-radius, -radius, 2 * radius, 2 * radius)
+        self.ring.setPos(*geo.latlon_to_world(*point))
+        self.ring.show()
 
     ##
     #  \brief Add an item to the scene and remember it.
@@ -195,10 +298,12 @@ class TrackLayer(QtCore.QObject):
     #       Remembered items are removed by the next refresh().
     #
     # @param item           QGraphicsItem
+    # @return               the item
     #
     def _add(self, item):
         self._scene.addItem(item)
         self._items.append(item)
+        return item
 
 
 ##
@@ -250,6 +355,107 @@ def _make_disc(color, world_point):
     item.setZValue(Z_TRACK_POINTS)
     item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
     item.setPos(*world_point)
+    return item
+
+
+##
+#  \brief Create the symbol of a kind of mark, with a constant screen size.
+#
+# @param kind           key of hike.track.KINDS
+# @param world_point    (x, y) world position of the point
+# @param top            screen offset of the top of the symbol, pixels
+# @return               QGraphicsPixmapItem, not yet in a scene
+#
+def _make_symbol(kind, world_point, top):
+    item = QtWidgets.QGraphicsPixmapItem(_symbol_pixmap(kind))
+    item.setOffset(-SYMBOL_SIZE / 2.0, top)
+    item.setZValue(Z_MARKS)
+    item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+    item.setPos(*world_point)
+    return item
+
+
+##
+#  \brief Create the badge of a point of interest: its symbol on a white disc.
+#
+# @param kind           key of hike.track.KINDS
+# @param world_point    (x, y) world position
+# @return               QGraphicsEllipseItem holding a QGraphicsPixmapItem,
+#                       not yet in a scene
+#
+def _make_badge(kind, world_point):
+    r = BADGE_RADIUS
+    item = QtWidgets.QGraphicsEllipseItem(-r, -r, 2 * r, 2 * r)
+    item.setBrush(QtGui.QColor(MIDDLE_COLOR))
+    pen = QtGui.QPen(QtGui.QColor(OUTLINE_COLOR))
+    pen.setWidthF(1.5)
+    pen.setCosmetic(True)
+    item.setPen(pen)
+    item.setZValue(Z_MARKS)
+    item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+    item.setPos(*world_point)
+    symbol = QtWidgets.QGraphicsPixmapItem(_symbol_pixmap(kind), item)
+    symbol.setOffset(-SYMBOL_SIZE / 2.0, -SYMBOL_SIZE / 2.0)
+    return item
+
+
+##
+#  \brief Create a name label on a translucent white background.
+#
+#       Long names are cut with an ellipsis. The label keeps its screen
+#       size at any zoom.
+#
+# @param text           name
+# @param world_point    (x, y) world position of the point
+# @param left           screen offset of the left edge, pixels
+# @param top            screen offset of the top edge, pixels
+# @return               QGraphicsRectItem holding a QGraphicsSimpleTextItem,
+#                       not yet in a scene
+#
+def _make_label(text, world_point, left, top):
+    if len(text) > LABEL_MAX_LENGTH:
+        text = text[: LABEL_MAX_LENGTH - 1].rstrip() + "…"
+    item = QtWidgets.QGraphicsRectItem()
+    child = QtWidgets.QGraphicsSimpleTextItem(text, item)
+    child.setBrush(QtGui.QColor(LABEL_COLOR))
+    bounds = child.boundingRect()
+    pad = 2.0
+    height = max(bounds.height(), SYMBOL_SIZE)
+    item.setRect(left, top, bounds.width() + 2 * pad, height)
+    child.setPos(left + pad, top + (height - bounds.height()) / 2.0)
+    item.setBrush(QtGui.QColor(255, 255, 255, LABEL_ALPHA))
+    item.setPen(QtGui.QPen(Qt.PenStyle.NoPen))
+    item.setZValue(Z_MARKS)
+    item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+    item.setPos(*world_point)
+    return item
+
+
+##
+#  \brief Return the pixmap of a symbol, at the symbol size.
+#
+# @param kind           key of hike.track.KINDS
+# @return               QPixmap
+#
+def _symbol_pixmap(kind):
+    return mark_icon(kind).pixmap(SYMBOL_SIZE, SYMBOL_SIZE)
+
+
+##
+#  \brief Create the selection ring.
+#
+#       Its rectangle is set when a point is selected.
+#
+# @return               QGraphicsEllipseItem, not yet in a scene
+#
+def _make_ring():
+    item = QtWidgets.QGraphicsEllipseItem()
+    pen = QtGui.QPen(QtGui.QColor(SELECTION_COLOR))
+    pen.setWidth(SELECTION_WIDTH)
+    pen.setCosmetic(True)
+    item.setPen(pen)
+    item.setZValue(Z_SELECTION)
+    item.setFlag(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
     return item
 
 
@@ -706,18 +912,19 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Find the point under a world position.
     #
-    #       Points of interest come first, as they are drawn on top.
+    #       Points of interest come first, as they are drawn on top. Their
+    #       whole badge can be picked.
     #
     # @param x              world abscissa
     # @param y              world ordinate
     # @return               (POI or WAYPOINT, index), or None
     #
     def _point_at(self, x, y):
-        tolerance = self._tolerance()
-        index = self.track.nearest_poi(x, y, tolerance)
+        scale = geo.zoom_scale(self._map_view.zoom())
+        index = self.track.nearest_poi(x, y, max(BADGE_RADIUS, PICK_TOLERANCE) / scale)
         if index is not None:
             return POI, index
-        index = self.track.nearest_point(x, y, tolerance)
+        index = self.track.nearest_point(x, y, self._tolerance())
         if index is not None:
             return WAYPOINT, index
         return None
