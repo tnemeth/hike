@@ -63,7 +63,10 @@ packages only: no virtual environment is needed.
   elements of other files become points of interest, or named waypoints
   when they lie on the track. The map then shows the whole track and its
   points of interest.
-- **Interface** in English and French.
+- **Interface** in English and French. The toolbar buttons take their
+  icons from the desktop icon theme, and show icons, text or both as set
+  in the desktop settings (on Plasma: "Toolbar style"). Without an icon
+  theme, they show their text.
 
 
 ## Requirements

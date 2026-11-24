@@ -13,7 +13,7 @@ from hike.main_window import (  # noqa: E402
     START_ZOOM_KEY,
     MainWindow,
 )
-from hike.qt import QT_API, QtCore  # noqa: E402
+from hike.qt import QT_API, QtCore, QtGui  # noqa: E402
 
 PLACES = [
     Place("Mont Aiguille", 44.8417, 5.5536, (44.83, 5.54, 44.85, 5.57)),
@@ -78,6 +78,70 @@ def test_menus_exist(window):
 def test_toolbar_is_fixed(window):
     assert not window.main_toolbar.isMovable()
     assert not window.main_toolbar.isFloatable()
+
+
+## Theme icon names of the toolbar actions.
+TOOLBAR_ICONS = [
+    "zoom-in",
+    "zoom-out",
+    "draw-path",
+    "mark-location",
+    "routeplanning",
+    "edit-undo",
+    "edit-redo",
+    "merge",
+]
+
+
+##
+#  \brief Install a small icon theme holding the toolbar icons.
+#
+#       The desktop theme is restored after the test.
+#
+# @param qapp           pytest-qt application
+# @param tmp_path       pytest temporary directory
+#
+@pytest.fixture
+def icon_theme(qapp, tmp_path):
+    folder = tmp_path / "icons" / "hike-test" / "actions"
+    folder.mkdir(parents=True)
+    (tmp_path / "icons" / "hike-test" / "index.theme").write_text(
+        "[Icon Theme]\nName=hike-test\nDirectories=actions\n\n"
+        "[actions]\nSize=22\nType=Scalable\nMinSize=8\nMaxSize=256\n"
+    )
+    image = QtGui.QImage(22, 22, QtGui.QImage.Format.Format_ARGB32)
+    image.fill(QtGui.QColor("red"))
+    for name in TOOLBAR_ICONS:
+        assert image.save(str(folder / f"{name}.png"))
+    paths = QtGui.QIcon.themeSearchPaths()
+    theme = QtGui.QIcon.themeName()
+    QtGui.QIcon.setThemeSearchPaths([str(tmp_path / "icons")])
+    QtGui.QIcon.setThemeName("hike-test")
+    yield
+    QtGui.QIcon.setThemeSearchPaths(paths)
+    QtGui.QIcon.setThemeName(theme)
+
+
+##
+#  \brief The toolbar buttons follow the desktop style setting.
+#
+# @param window         main window under test
+#
+def test_toolbar_follows_desktop_style(window):
+    style = window.main_toolbar.toolButtonStyle()
+    assert style == QtCore.Qt.ToolButtonStyle.ToolButtonFollowStyle
+
+
+##
+#  \brief Every toolbar action takes its icon from the desktop icon theme.
+#
+# @param icon_theme     theme holding the toolbar icons
+# @param window         main window under test
+#
+def test_toolbar_icons_come_from_theme(icon_theme, window):
+    actions = [action for action in window.main_toolbar.actions() if not action.isSeparator()]
+    with_icon = [action for action in actions if not action.icon().isNull()]
+    assert len(with_icon) == len(TOOLBAR_ICONS)
 
 
 ##

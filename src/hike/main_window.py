@@ -370,18 +370,42 @@ class MainWindow(QtWidgets.QMainWindow):
         help_menu.addAction(self.about_action)
 
     ##
+    #  \brief Give the toolbar actions an icon from the desktop icon theme.
+    #
+    #       The icons also show in the menus. An icon missing from the theme
+    #       leaves the action without icon: its button then shows its text.
+    #
+    def _set_toolbar_icons(self):
+        icons = {
+            self.zoom_in_action: "zoom-in",
+            self.zoom_out_action: "zoom-out",
+            self.draw_action: "draw-path",
+            self.add_poi_action: "mark-location",
+            self.follow_paths_action: "routeplanning",
+            self.undo_action: "edit-undo",
+            self.redo_action: "edit-redo",
+            self.image_panel.merge_action: "merge",
+        }
+        for action, name in icons.items():
+            action.setIcon(QtGui.QIcon.fromTheme(name))
+
+    ##
     #  \brief Create the main toolbar.
     #
     #       It holds the zoom buttons, the track drawing actions, the merge
     #       action, the place search field and the opacity slider. Return in
     #       the search field starts a search; the slider applies the opacity.
     #       The toolbar stays fixed: it can be neither moved nor detached.
+    #       Its buttons follow the desktop setting (icons only, text only,
+    #       text beside or under the icons).
     #
     def _create_toolbar(self):
         self.main_toolbar = self.addToolBar(self.tr("Main"))
         self.main_toolbar.setObjectName("main_toolbar")
         self.main_toolbar.setMovable(False)
         self.main_toolbar.setFloatable(False)
+        self.main_toolbar.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonFollowStyle)
+        self._set_toolbar_icons()
         self.main_toolbar.addAction(self.zoom_in_action)
         self.main_toolbar.addAction(self.zoom_out_action)
         self.main_toolbar.addSeparator()
