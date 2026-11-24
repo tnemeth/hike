@@ -727,6 +727,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 (segment.mode, tuple(segment.geometry), segment.status)
                 for segment in self.track.segments()
             ],
+            marks=self.track.marks() if any(self.track.marks()) else [],
+            pois=self.track.pois(),
         )
 
     ##
@@ -845,7 +847,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.underlay.remove()
         if data.image is not None:
             self._restore_image(data.image)
-        self.track.load(data.waypoints, data.segments)
+        self.track.load(data.waypoints, data.segments, data.marks, data.pois)
         self.undo_stack.clear()
         self._import_name = None
         self.project_dir = folder

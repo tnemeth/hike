@@ -15,6 +15,8 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hike.track import OTHER, Mark, Poi, as_mark
+
 PROJECT_FILE = "project.json"
 CACHE_DIR = "cache"
 TILES_DIR = "tiles"
@@ -22,7 +24,7 @@ OVERPASS_DIR = "overpass"
 ELEVATION_DIR = "elevation"
 IMAGE_STEM = "image"
 FORMAT_NAME = "hike-project"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 ##
@@ -97,6 +99,11 @@ class ProjectData:
     ## Segments, list of (mode, geometry, status); geometry is a tuple of
     #  (lat, lon).
     segments: list = field(default_factory=list)
+    ## Marks of the waypoints, list of hike.track.Mark or None; empty when
+    #  no waypoint is marked.
+    marks: list = field(default_factory=list)
+    ## Points of interest, list of hike.track.Poi.
+    pois: list = field(default_factory=list)
 
 
 # ------------------------------------------------------------------ folders
@@ -389,8 +396,39 @@ def _to_dict(folder, data):
                 }
                 for mode, geometry, status in data.segments
             ],
+            "marks": [_mark_to_dict(mark) for mark in data.marks],
+            "pois": [
+                {"lat": float(poi.point[0]), "lon": float(poi.point[1]), **_mark_to_dict(poi.mark)}
+                for poi in data.pois
+            ],
         },
     }
+
+
+##
+#  \brief Convert a mark to its JSON form.
+#
+# @param mark           hike.track.Mark, or None
+# @return               {"name", "type"}, or None
+#
+def _mark_to_dict(mark):
+    if mark is None:
+        return None
+    return {"name": str(mark.name), "type": str(mark.kind)}
+
+
+##
+#  \brief Build a mark from its JSON form.
+#
+#       An unknown type becomes "other".
+#
+# @param values         {"name", "type"}, or None
+# @return               hike.track.Mark, or None
+#
+def _mark_from_dict(values):
+    if values is None:
+        return None
+    return as_mark(Mark(str(values.get("name", "")), str(values.get("type", OTHER))))
 
 
 ##
@@ -440,7 +478,14 @@ def _from_dict(folder, content):
         )
         for segment in track.get("segments", [])
     ]
-    return ProjectData(start=start, image=image, waypoints=waypoints, segments=segments)
+    marks = [_mark_from_dict(mark) for mark in track.get("marks", [])]
+    pois = [
+        Poi((float(poi["lat"]), float(poi["lon"])), _mark_from_dict(poi))
+        for poi in track.get("pois", [])
+    ]
+    return ProjectData(
+        start=start, image=image, waypoints=waypoints, segments=segments, marks=marks, pois=pois
+    )
 
 
 ##

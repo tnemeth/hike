@@ -7,6 +7,7 @@ import pytest
 
 from hike import project
 from hike.project import ImageState, ProjectData, ProjectError
+from hike.track import Mark, Poi
 
 
 ##
@@ -32,6 +33,8 @@ def full_project(image):
         ),
         waypoints=[(45.0, 5.0), (45.1, 5.1)],
         segments=[("routed", ((45.0, 5.0), (45.05, 5.02), (45.1, 5.1)), "ok")],
+        marks=[Mark("Col", "pass"), None],
+        pois=[Poi((45.05, 5.1), Mark("", "water"))],
     )
 
 
@@ -75,9 +78,30 @@ def test_segment_status_defaults_to_ok(tmp_path):
         },
     }
     (tmp_path / project.PROJECT_FILE).write_text(json.dumps(content), encoding="utf-8")
-    assert project.read_project(tmp_path).segments == [
-        ("straight", ((45.0, 5.0), (45.1, 5.1)), "ok")
-    ]
+    data = project.read_project(tmp_path)
+    assert data.segments == [("straight", ((45.0, 5.0), (45.1, 5.1)), "ok")]
+    assert data.marks == [] and data.pois == []
+
+
+##
+#  \brief An unknown type of mark reads as "other".
+#
+# @param tmp_path       pytest temporary directory
+#
+def test_unknown_mark_type(tmp_path):
+    content = {
+        "format": project.FORMAT_NAME,
+        "version": 2,
+        "track": {
+            "waypoints": [[45.0, 5.0]],
+            "marks": [{"name": "Lac", "type": "lake"}],
+            "pois": [{"lat": 45.1, "lon": 5.1, "name": "Gîte", "type": "inn"}],
+        },
+    }
+    (tmp_path / project.PROJECT_FILE).write_text(json.dumps(content), encoding="utf-8")
+    data = project.read_project(tmp_path)
+    assert data.marks == [Mark("Lac", "other")]
+    assert data.pois == [Poi((45.1, 5.1), Mark("Gîte", "other"))]
 
 
 ##
