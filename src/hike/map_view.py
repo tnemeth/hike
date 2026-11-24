@@ -164,14 +164,17 @@ class MapView(QtWidgets.QGraphicsView):
     # @param west           west longitude, degrees
     # @param north          north latitude, degrees (>= south)
     # @param east           east longitude, degrees (>= west)
+    # @param margin         free space kept on each side, as a fraction of
+    #                       the rectangle size, [0, 1)
     #
-    def fit_bounds(self, south, west, north, east):
+    def fit_bounds(self, south, west, north, east, margin=0.0):
         left, bottom = geo.latlon_to_world(south, west)
         right, top = geo.latlon_to_world(north, east)
         viewport = self.viewport().rect()
+        scale = 1.0 + 2.0 * margin
         zoom = geo.fit_zoom(
-            max(right - left, 1e-9),
-            max(bottom - top, 1e-9),
+            max(right - left, 1e-9) * scale,
+            max(bottom - top, 1e-9) * scale,
             max(viewport.width(), 1),
             max(viewport.height(), 1),
         )

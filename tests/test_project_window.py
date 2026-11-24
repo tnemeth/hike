@@ -9,11 +9,12 @@ import pytest
 
 pytest.importorskip("pytestqt")
 
-from hike import main_window  # noqa: E402
+from hike import geo, main_window  # noqa: E402
 from hike import project as project_io  # noqa: E402
 from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui  # noqa: E402
 from hike.tiles import TileCache, TileLoader  # noqa: E402
+from hike.track import Mark  # noqa: E402
 
 
 ##
@@ -492,6 +493,57 @@ def test_import_gpx(make_window, tmp_path, monkeypatch):
     window.track.append((45.01, 5.0))
     window.export_gpx_dialog()
     assert proposed[-1].name == "several.gpx"
+
+
+##
+#  \brief After an import, the map shows the whole track and its points of interest.
+#
+#       Undoing the import leaves the map where it is.
+#
+# @param make_window    window factory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_import_gpx_frames_track(make_window, monkeypatch):
+    window = make_window()
+    window.map_view.set_center(10.0, 20.0, 12)
+    monkeypatch.setattr(window, "choose_gpx_candidate", lambda candidates: candidates[2])
+    assert window.import_gpx(DATA_GPX / "several.gpx")
+    # The "Parking" waypoint of the file becomes a point of interest.
+    assert [poi.point for poi in window.track.pois()] == [(45.0, 5.0)]
+    lat, lon = window.map_view.center()
+    assert 44.0 < lat < 45.0 and 4.0 < lon < 5.0
+    left, top, right, bottom = window.map_view._visible_world_rect()
+    for point in [(44.0, 4.0), (44.01, 4.0), (44.01, 4.01), (45.0, 5.0)]:
+        x, y = geo.latlon_to_world(*point)
+        assert left < x < right and top < y < bottom
+    zoom = window.map_view.zoom()
+    window.undo_stack.undo()
+    assert window.map_view.zoom() == zoom
+    assert window.map_view.center() == pytest.approx((lat, lon))
+
+
+##
+#  \brief Framing includes the points of interest; a single point is centred.
+#
+# @param make_window    window factory
+#
+def test_frame_track(make_window):
+    window = make_window()
+    window.map_view.set_center(10.0, 20.0, 12)
+    window.frame_track()
+    assert window.map_view.center() == pytest.approx((10.0, 20.0))
+
+    window.track.append((45.0, 5.0))
+    window.frame_track()
+    assert window.map_view.center() == pytest.approx((45.0, 5.0))
+    assert window.map_view.zoom() == main_window.PLACE_ZOOM
+
+    window.track.add_poi((45.2, 5.4), Mark("", "water"))
+    window.frame_track()
+    left, top, right, bottom = window.map_view._visible_world_rect()
+    for point in [(45.0, 5.0), (45.2, 5.4)]:
+        x, y = geo.latlon_to_world(*point)
+        assert left < x < right and top < y < bottom
 
 
 ##

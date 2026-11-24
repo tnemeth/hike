@@ -33,6 +33,8 @@ from hike.underlay import UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
 PLACE_ZOOM = 14
+# Free space kept around the track when the map frames it, fraction of its size.
+FRAME_MARGIN = 0.05
 # Map opacity applied when an image is loaded over an opaque map, percent.
 IMAGE_MAP_OPACITY = 50
 
@@ -653,6 +655,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(place.name, 10000)
 
     ##
+    #  \brief Show the whole track and its points of interest.
+    #
+    #       The map fits the waypoints, the path of each segment and the
+    #       points of interest, with a margin. A single point is centred at
+    #       zoom PLACE_ZOOM. Nothing happens without any point.
+    #
+    def frame_track(self):
+        points = self.track.points()
+        for segment in self.track.segments():
+            points.extend(segment.geometry)
+        points.extend(poi.point for poi in self.track.pois())
+        if not points:
+            return
+        lats = [lat for lat, _lon in points]
+        lons = [lon for _lat, lon in points]
+        if min(lats) == max(lats) and min(lons) == max(lons):
+            self.map_view.set_center(lats[0], lons[0], PLACE_ZOOM)
+            return
+        self.map_view.fit_bounds(min(lats), min(lons), max(lats), max(lons), FRAME_MARGIN)
+
+    ##
     #  \brief Let the user pick one place among several results.
     #
     #       A list dialog shows the place names, the first one selected.
@@ -1004,6 +1027,7 @@ class MainWindow(QtWidgets.QMainWindow):
             TrackCommand(self.track, self.tr("Import GPX"), before, self.track.snapshot())
         )
         self._import_name = Path(path).stem
+        self.frame_track()
         self.statusBar().showMessage(
             self.tr("Track imported: {0} waypoints").format(len(points)), 10000
         )

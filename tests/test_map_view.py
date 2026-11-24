@@ -283,6 +283,24 @@ def test_fit_bounds(view):
 
 
 ##
+#  \brief A margin keeps free space around the rectangle.
+#
+# @param view           map view under test
+#
+def test_fit_bounds_margin(view):
+    view.fit_bounds(45.0, 5.0, 45.5, 6.0)
+    zoom = view.zoom()
+    view.fit_bounds(45.0, 5.0, 45.5, 6.0, margin=0.5)
+    assert view.zoom() < zoom
+    left, top, right, bottom = view._visible_world_rect()
+    x_west, y_north = geo.latlon_to_world(45.5, 5.0)
+    x_east, y_south = geo.latlon_to_world(45.0, 6.0)
+    width, height = x_east - x_west, y_south - y_north
+    assert left <= x_west - width / 2 and right >= x_east + width / 2
+    assert top <= y_north - height / 2 and bottom >= y_south + height / 2
+
+
+##
 #  \brief Moving the mouse reports the geographic position of the cursor.
 #
 # @param qtbot          pytest-qt helper

@@ -61,7 +61,8 @@ packages only: no virtual environment is needed.
   routed ones; deleting one joins its imported segments. A file exported
   by Hike with its waypoints gets them back, with their names. The `wpt`
   elements of other files become points of interest, or named waypoints
-  when they lie on the track.
+  when they lie on the track. The map then shows the whole track and its
+  points of interest.
 - **Interface** in English and French.
 
 
