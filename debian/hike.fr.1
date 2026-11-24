@@ -30,11 +30,28 @@ l'application ou pour le projet ouvert.
 En mode
 .BR "Dessiner la trace" ,
 chaque clic ajoute un point.
-Un point se déplace en le faisant glisser, et se supprime d'un clic
-droit.
+Un point se déplace en le faisant glisser.
 Faire glisser un segment y insère un nouveau point.
+Un clic sur un point le sélectionne :
+.B Suppr
+le supprime, et
+.B Échap
+abandonne la sélection.
 Chaque modification peut être annulée et rétablie.
 La barre d'état affiche la longueur de la trace.
+.PP
+Un clic droit sur un point ouvre son menu, pour le nommer, retirer son
+nom ou le supprimer.
+Un point nommé a un nom et un type, comme col, sommet, pont ou point
+d'eau ; la carte montre le symbole de son type et son nom.
+.PP
+.B Ajouter un POI
+(touche P), puis un clic sur la carte, pose un point d'intérêt hors de la
+trace, avec un nom et un type.
+En mode
+.BR "Dessiner la trace" ,
+un point d'intérêt se sélectionne, se déplace, se modifie ou se supprime
+comme un point de passage.
 .PP
 Avec
 .BR "Suivre les chemins" ,
@@ -51,7 +68,7 @@ recalculés avec
 Le panneau
 .BR Profil ,
 sous la carte, dessine l'altitude le long de la trace, avec une ligne à
-chaque point de passage.
+chaque point de passage ; les points nommés montrent leur nom.
 Le survoler marque l'endroit sur la carte.
 La barre d'état affiche le dénivelé positif, le dénivelé négatif et les
 altitudes extrêmes.
@@ -79,6 +96,8 @@ quand les données d'altitude sont disponibles.
 Le fichier est proposé dans le dossier du projet, ou dans
 .I ~/Documents
 sans projet.
+Les points nommés et les points d'intérêt deviennent des points GPX, avec
+leur nom, un symbole Garmin et leur type.
 .SS Import GPX
 .B Fichier \(-> Importer un GPX
 lit une trace ou une route d'un fichier GPX.
@@ -88,7 +107,10 @@ points de passage, et les segments entre eux gardent la géométrie
 d'origine, dessinée en bleu.
 Déplacer un point de passage fait suivre les chemins à ses segments
 importés ; supprimer un point entre deux segments importés les réunit.
-Un fichier exporté par Hike avec ses points de passage les retrouve.
+Un fichier exporté par Hike avec ses points de passage les retrouve, avec
+leurs noms.
+Les points GPX des autres fichiers deviennent des points d'intérêt, ou
+des points nommés quand ils sont sur la trace.
 Les altitudes du fichier sont ignorées.
 .SH OPTIONS
 .TP

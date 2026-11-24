@@ -94,14 +94,15 @@ def test_french_translation_complete():
 
 
 ##
-#  \brief Every context is a QObject class of the code, or "Messages".
+#  \brief Every context is a QObject class of the code, "Messages" or "Kinds".
 #
 #       Qt looks translations up under the class name of the object whose
 #       tr() is called. A tr() call written in another class would end up in
-#       a context that Qt never asks for.
+#       a context that Qt never asks for. The error messages and the kinds of
+#       marks are translated with explicit contexts.
 #
 def test_french_contexts_are_qobject_classes():
-    classes = {"Messages"}
+    classes = {"Messages", "Kinds"}
     for path in i18n.TRANSLATIONS_DIR.parent.glob("*.py"):
         if path.stem == "__main__":
             continue

@@ -23,15 +23,23 @@ packages only: no virtual environment is needed.
 
 - **Map**: OpenStreetMap tiles with a disk cache, mouse drag and wheel zoom,
   place search (Nominatim), "Go to coordinates", saved start position.
-- **Track drawing**: click to add a waypoint, drag to move it, right click
-  to delete it, drag a segment to insert a waypoint. Undo and redo. The
-  status bar shows the track length.
+- **Track drawing**: in "Draw track" mode (key T), click to add a
+  waypoint, drag a segment to insert one, drag a waypoint to move it.
+  Clicking a point selects it: Delete deletes it, Escape drops the
+  selection. Undo and redo. The status bar shows the track length.
+- **Named waypoints**: a right click on a waypoint opens its menu, to name
+  it, give it a kind (pass, summit, bridge, drinking water…), remove its
+  name or delete it. The map shows the symbol of its kind and its name.
+- **Points of interest**: "Add POI" (key P), then a click on the map,
+  places a named point off the track. In "Draw track" mode, a point of
+  interest can be dragged, edited or deleted like a waypoint.
 - **Follow paths**: new segments follow the paths and roads of the map.
   Routes are computed locally, in the background, from OpenStreetMap data
   downloaded from the Overpass API. A right click on a segment switches it
   between a straight line and the paths.
 - **Elevation profile**: a panel below the map draws the elevation along
-  the track, with the waypoints. Hovering it marks the place on the map.
+  the track, with the waypoints; named ones show their name. Hovering it
+  marks the place on the map.
   The status bar shows the climb, the descent and the elevation range.
   Elevations come from the Terrain Tiles of AWS Open Data.
 - **Scanned map image**: open a scanned or photographed map beside the map,
@@ -44,13 +52,16 @@ packages only: no virtual environment is needed.
   so that it can be opened again offline.
 - **GPX export** of the track, with the elevation of every point. The
   file is proposed in the project folder, or in `~/Documents` without a
-  project.
+  project. Named waypoints and points of interest become `wpt` elements
+  with their name, a Garmin symbol (`sym`) and their kind (`type`).
 - **GPX import**: a track or route of a GPX file becomes the track, or is
   added after it. The track is simplified: the points kept become
   waypoints, and the segments between them keep the original geometry
   (drawn in blue). Moving a waypoint turns its imported segments into
   routed ones; deleting one joins its imported segments. A file exported
-  by Hike with its waypoints gets them back.
+  by Hike with its waypoints gets them back, with their names. The `wpt`
+  elements of other files become points of interest, or named waypoints
+  when they lie on the track.
 - **Interface** in English and French.
 
 

@@ -29,10 +29,28 @@ application or for the current project.
 In
 .B Draw track
 mode, each click adds a waypoint.
-A waypoint is moved by dragging it, and deleted with a right click.
+A waypoint is moved by dragging it.
 Dragging a segment inserts a new waypoint in it.
+A click on a waypoint selects it:
+.B Delete
+deletes it, and
+.B Escape
+drops the selection.
 Every change can be undone and redone.
 The status bar shows the length of the track.
+.PP
+A right click on a waypoint opens its menu, to name it, remove its name
+or delete it.
+A named waypoint has a name and a kind, such as pass, summit, bridge or
+drinking water; the map shows the symbol of its kind and its name.
+.PP
+.B Add POI
+(key P), then a click on the map, places a point of interest off the
+track, with a name and a kind.
+In
+.B Draw track
+mode, a point of interest is selected, dragged, edited or deleted like a
+waypoint.
 .PP
 With
 .B Follow paths
@@ -49,7 +67,7 @@ with
 The
 .B Profile
 panel, below the map, draws the elevation along the track, with a line
-at each waypoint.
+at each waypoint; named waypoints show their name.
 Hovering it marks the place on the map.
 The status bar shows the climb, the descent and the elevation range.
 Elevations are read from the Terrain Tiles of AWS Open Data, downloaded
@@ -74,6 +92,8 @@ the elevation data is available.
 The file is proposed in the project folder, or in
 .I ~/Documents
 without a project.
+Named waypoints and points of interest are written as GPX waypoints,
+with their name, a Garmin symbol and their kind.
 .SS GPX import
 .B File \(-> Import GPX
 reads a track or a route of a GPX file.
@@ -82,7 +102,10 @@ The imported track is simplified: the points kept become waypoints, and
 the segments between them keep the original geometry, drawn in blue.
 Moving a waypoint turns its imported segments into routed ones; deleting
 a waypoint between two imported segments joins them.
-A file exported by Hike with its waypoints gets them back.
+A file exported by Hike with its waypoints gets them back, with their
+names.
+The GPX waypoints of other files become points of interest, or named
+waypoints when they lie on the track.
 The elevations of the file are ignored.
 .SH OPTIONS
 .TP
