@@ -21,7 +21,7 @@ def build_parser():
     parser.add_argument(
         "--lang",
         metavar="CODE",
-        help="interface language, e.g. 'fr' or 'en' (default: system locale)",
+        help="interface language, e.g. 'fr' or 'en' (default: the user's languages)",
     )
     parser.add_argument(
         "--qt-api",

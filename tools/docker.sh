@@ -268,6 +268,17 @@ cmd_run() {
     mkdir -p "$host_config"
     local config=(-v "$host_config:/tmp/.config/Hike")
 
+    # Pass the user's language and locale settings, so the interface follows
+    # them. Only the variables set on the host are passed.
+    local name
+    for name in LANG LANGUAGE LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE \
+            LC_MONETARY LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE \
+            LC_MEASUREMENT LC_IDENTIFICATION; do
+        if [ -n "${!name:-}" ]; then
+            config+=(-e "$name=${!name}")
+        fi
+    done
+
     case "$mode" in
         wayland)
             local socket="${WAYLAND_DISPLAY:-wayland-0}"

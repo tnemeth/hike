@@ -114,8 +114,15 @@ Interface language, such as
 .B fr
 or
 .BR en .
-The default is the language of the system locale; English is used when
-no translation exists.
+By default, the interface follows the user's languages:
+.BR LANGUAGE ,
+then
+.BR LC_ALL ,
+.B LC_MESSAGES
+and
+.BR LANG .
+The first one with a translation is used; English is used when none has
+one.
 .TP
 .BI \-\-qt\-api " API"
 Qt binding to use:

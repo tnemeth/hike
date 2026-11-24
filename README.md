@@ -99,7 +99,9 @@ Options:
 | `--lang CODE`            | Interface language, e.g. `fr` or `en`          |
 | `--qt-api {pyqt6,pyqt5}` | Force the Qt binding                           |
 
-Without `--lang`, the language of the system locale is used.
+Without `--lang`, the interface follows the user's languages: `LANGUAGE`,
+then `LC_ALL`, `LC_MESSAGES` and `LANG`. The first one with a translation
+is used, and English otherwise.
 
 The first Ctrl-C in the terminal closes the window, asking about unsaved
 changes. A second one stops Hike at once.
@@ -199,6 +201,9 @@ tools/docker.sh test
 
 Extra arguments go to the underlying tool: pytest, ruff, dpkg-buildpackage
 or Hike itself, e.g. `tools/docker.sh run --lang fr --qt-api pyqt5`.
+
+**run** passes `LANG`, `LANGUAGE` and the `LC_*` variables set on the host
+to the container, so the interface follows the host language.
 
 **deb** builds on a copy of the sources inside the container, so the
 repository stays clean. lintian findings are shown but do not fail the

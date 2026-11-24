@@ -73,8 +73,8 @@ def install_sigint_handler(app, window):
 #       object so that they stay alive. Ctrl-C closes the window. The call
 #       blocks until the last window closes.
 #
-# @param language       interface language code such as "fr"; None selects
-#                       the system locale, "en" disables translation
+# @param language       interface language code such as "fr"; None follows
+#                       the user's languages, "en" disables translation
 # @return               exit code of the Qt event loop
 #
 def run(language=None):

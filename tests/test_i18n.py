@@ -65,6 +65,50 @@ def test_unknown_language_falls_back_to_english(app):
 
 
 ##
+#  \brief The first English or translated language of the list wins.
+#
+# @param languages      preferred languages, most wanted first
+# @param expected       chosen language
+#
+@pytest.mark.skipif(not FRENCH_QM.exists(), reason="run tools/docker.sh tr first")
+@pytest.mark.parametrize(
+    ("languages", "expected"),
+    [
+        (["fr-FR", "fr", "en-US"], "fr_FR"),
+        (["de-DE", "fr", "en"], "fr"),
+        (["en-GB", "fr-FR"], "en_GB"),
+        (["de-DE", "de"], "en"),
+        (["C"], "en"),
+        ([], "en"),
+    ],
+)
+def test_choose_language(languages, expected):
+    assert i18n.choose_language(languages) == expected
+
+
+##
+#  \brief A regional variant uses the translation of its language.
+#
+@pytest.mark.skipif(not FRENCH_QM.exists(), reason="run tools/docker.sh tr first")
+def test_has_translation():
+    assert i18n.has_translation("fr")
+    assert i18n.has_translation("fr_CA")
+    assert not i18n.has_translation("de_DE")
+
+
+##
+#  \brief Without a language, the default locale is left to the system.
+#
+# @param app            application object
+# @param clean_language translators to remove after the test
+#
+def test_system_language_keeps_number_format(app, clean_language):
+    QtCore.QLocale.setDefault(QtCore.QLocale("de_DE"))
+    clean_language.extend(install_translators(app))
+    assert QtCore.QLocale().name() == "de_DE"
+
+
+##
 #  \brief Return the messages of the French translation source.
 #
 # @return               list of (context name, source, translation element)

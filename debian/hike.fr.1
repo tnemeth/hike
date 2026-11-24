@@ -119,8 +119,14 @@ Langue de l'interface, par exemple
 .B fr
 ou
 .BR en .
-Par défaut, la langue de la locale du système ; l'anglais est utilisé
-quand il n'existe pas de traduction.
+Par défaut, l'interface suit les langues de l'utilisateur :
+.BR LANGUAGE ,
+puis
+.BR LC_ALL ,
+.B LC_MESSAGES
+et
+.BR LANG .
+La première qui a une traduction est retenue ; sinon, l'anglais.
 .TP
 .BI \-\-qt\-api " LIAISON"
 Liaison Qt à utiliser :
