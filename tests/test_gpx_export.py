@@ -4,7 +4,7 @@ import gpxpy
 import pytest
 
 from hike.gpx_export import DEFAULT_TRACK_NAME, track_points, track_to_gpx
-from hike.track import Track
+from hike.track import Mark, Track
 
 
 ##
@@ -86,10 +86,49 @@ def test_gpx_elevations():
         return [1000.0 + index + 0.04 for index in range(len(points))]
 
     gpx = gpxpy.parse(track_to_gpx(bent_track(), waypoints=True, elevations=elevations))
-    assert len(asked) == 1
+    assert len(asked) == 2
     points = gpx.tracks[0].segments[0].points
     assert [p.elevation for p in points] == [1000.0, 1001.0, 1002.0, 1003.0]
-    assert [w.elevation for w in gpx.waypoints] == [1004.0, 1005.0, 1006.0]
+    assert [w.elevation for w in gpx.waypoints] == [1000.0, 1001.0, 1002.0]
+
+
+##
+#  \brief Marked waypoints and points of interest are always written.
+#
+#       They carry their name, a Garmin symbol and their kind. Unmarked
+#       waypoints keep their number, only on request.
+#
+def test_gpx_marks_and_pois():
+    track = bent_track()
+    track.set_mark(1, Mark("Col du Coq", "pass"))
+    track.add_poi((45.15, 5.2), Mark("", "water"))
+    gpx = gpxpy.parse(track_to_gpx(track))
+    assert [(w.name, w.symbol, w.type) for w in gpx.waypoints] == [
+        ("Col du Coq", "Summit", "pass"),
+        (None, "Drinking Water", "water"),
+    ]
+    gpx = gpxpy.parse(track_to_gpx(track, waypoints=True))
+    assert [w.name for w in gpx.waypoints] == ["1", "Col du Coq", "3", None]
+    assert gpx.waypoints[0].symbol is None
+
+
+##
+#  \brief A point of interest outside the elevation data has no ele element.
+#
+#       The track keeps its elevations.
+#
+def test_poi_without_elevation():
+    track = bent_track()
+    track.add_poi((46.0, 6.0), Mark("Loin", "other"))
+
+    def elevations(points):
+        if (46.0, 6.0) in points:
+            return None
+        return [1000.0] * len(points)
+
+    gpx = gpxpy.parse(track_to_gpx(track, elevations=elevations))
+    assert gpx.waypoints[0].elevation is None
+    assert gpx.tracks[0].segments[0].points[0].elevation == 1000.0
 
 
 ##

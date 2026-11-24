@@ -904,18 +904,19 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Export the track as a GPX 1.1 file.
     #
     #       The track is named after the project, if any. Elevations are
-    #       written when every elevation tile is known; otherwise the file has
-    #       none and the status bar says so. A write error shows an error
-    #       dialog; success is reported in the status bar.
+    #       written when every elevation tile of the track is known;
+    #       otherwise the file has none and the status bar says so. A write
+    #       error shows an error dialog; success is reported in the status
+    #       bar.
     #
     # @param path          GPX file to write
-    # @param waypoints      True to add the waypoints as wpt elements
+    # @param waypoints      True to add the unmarked waypoints as wpt
+    #                       elements too
     # @return               True when written
     #
     def export_gpx(self, path, waypoints=False):
         name = self.project_dir.name if self.project_dir is not None else ""
-        points = track_points(self.track) + self.track.points()
-        known = self.profile_controller.elevations(points) is not None
+        known = self.profile_controller.elevations(track_points(self.track)) is not None
         elevations = self.profile_controller.elevations if known else None
         try:
             Path(path).write_text(
@@ -949,9 +950,11 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Import a track or a route of a GPX file.
     #
     #       With several tracks or routes, one is chosen in a list. A track
-    #       already drawn is replaced or extended, as the user chooses. The
-    #       import is one undoable command, and the file name is proposed by
-    #       the next export. A file that cannot be read shows an error dialog.
+    #       already drawn is replaced or extended, as the user chooses; the
+    #       points of interest of the file replace the current ones or are
+    #       added to them the same way. The import is one undoable command,
+    #       and the file name is proposed by the next export. A file that
+    #       cannot be read shows an error dialog.
     #
     # @param path          GPX file
     # @return               True when a track was imported
@@ -967,16 +970,16 @@ class MainWindow(QtWidgets.QMainWindow):
         if candidate is None:
             return False
         mode = REPLACE
-        if len(self.track):
+        if len(self.track) or self.track.pois():
             mode = self.ask_import_mode()
             if mode is None:
                 return False
-        points, segments = gpx_import.to_track(candidate, content)
+        points, segments, marks, pois = gpx_import.to_track(candidate, content)
         before = self.track.snapshot()
         if mode == APPEND:
-            self.track.extend(points, segments, self.track.default_mode)
+            self.track.extend(points, segments, self.track.default_mode, marks, pois)
         else:
-            self.track.load(points, segments)
+            self.track.load(points, segments, marks, pois)
         self.undo_stack.push(
             TrackCommand(self.track, self.tr("Import GPX"), before, self.track.snapshot())
         )

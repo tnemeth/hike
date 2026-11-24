@@ -5,6 +5,7 @@
 import gpxpy.gpx
 
 from hike import __version__
+from hike.track import KINDS
 
 DEFAULT_TRACK_NAME = "Hike track"
 
@@ -29,16 +30,44 @@ def track_points(track):
 
 
 ##
+#  \brief Return the wpt elements to write: (point, name, mark).
+#
+#       Marked waypoints come first, in track order, then the points of
+#       interest. Unmarked waypoints are added, numbered from 1, only on
+#       request.
+#
+# @param track          hike.track.Track
+# @param waypoints      True to add the unmarked waypoints too
+# @return               list of ((lat, lon), name, Mark or None)
+#
+def track_wpts(track, waypoints=False):
+    wpts = []
+    for number, (point, mark) in enumerate(zip(track.points(), track.marks(), strict=True), 1):
+        if mark is not None:
+            wpts.append((point, mark.name, mark))
+        elif waypoints:
+            wpts.append((point, str(number), None))
+    wpts.extend((poi.point, poi.mark.name, poi.mark) for poi in track.pois())
+    return wpts
+
+
+##
 #  \brief Build the GPX document of a track.
 #
 #       The whole track goes into a single trk with one trkseg, built from
 #       track_points(). The creator attribute names Hike and its version.
-#       With elevations, every point gets an ele element, rounded to the
-#       decimetre; when they are not available, no point gets one.
+#       Marked waypoints and points of interest become wpt elements with a
+#       name, a Garmin symbol (sym) and their kind (type).
+#
+#       With elevations, every track point gets an ele element, rounded to
+#       the decimetre; when they are not available, no point gets one. The
+#       wpt elevations are asked apart: a point of interest outside the
+#       known elevation tiles leaves the wpt elements without elevation.
 #
 # @param track          hike.track.Track
 # @param name           track name; empty uses DEFAULT_TRACK_NAME
-# @param waypoints      True to add the waypoints as numbered wpt elements
+# @param waypoints      True to add the unmarked waypoints as numbered wpt
+#                       elements too
 # @param elevations     callable (list of (lat, lon)) → list of elevations
 #                       in metres, or None when not available; None writes
 #                       no elevation
@@ -50,11 +79,15 @@ def track_to_gpx(track, name="", waypoints=False, elevations=None):
     name = name or DEFAULT_TRACK_NAME
     gpx.name = name
     points = track_points(track)
-    wpts = track.points() if waypoints else []
-    heights = _elevations(elevations, points + wpts)
-    point_heights, wpt_heights = heights[: len(points)], heights[len(points) :]
-    for number, ((lat, lon), height) in enumerate(zip(wpts, wpt_heights, strict=True), start=1):
-        gpx.waypoints.append(gpxpy.gpx.GPXWaypoint(lat, lon, elevation=height, name=str(number)))
+    wpts = track_wpts(track, waypoints)
+    point_heights = _elevations(elevations, points)
+    wpt_heights = _elevations(elevations, [point for point, _name, _mark in wpts])
+    for ((lat, lon), wpt_name, mark), height in zip(wpts, wpt_heights, strict=True):
+        wpt = gpxpy.gpx.GPXWaypoint(lat, lon, elevation=height, name=wpt_name or None)
+        if mark is not None:
+            wpt.symbol = KINDS[mark.kind]
+            wpt.type = mark.kind
+        gpx.waypoints.append(wpt)
     gpx_track = gpxpy.gpx.GPXTrack(name=name)
     segment = gpxpy.gpx.GPXTrackSegment()
     for (lat, lon), height in zip(points, point_heights, strict=True):

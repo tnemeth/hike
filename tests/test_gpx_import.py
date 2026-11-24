@@ -12,12 +12,22 @@ from hike.gpx_import import (
     Candidate,
     GpxFile,
     GpxImportError,
+    Wpt,
     parse_gpx,
     read_gpx,
     simplify,
     to_track,
 )
-from hike.track import IMPORTED, ROUTED, STRAIGHT, Track, distance_metres
+from hike.track import (
+    IMPORTED,
+    OTHER,
+    ROUTED,
+    STRAIGHT,
+    Mark,
+    Poi,
+    Track,
+    distance_metres,
+)
 
 DATA = Path(__file__).parent / "data" / "gpx"
 
@@ -76,7 +86,7 @@ def test_read_candidates():
     assert len(morning.parts) == 2
     assert morning.parts[1] == ((45.01, 5.01), (45.011, 5.012))
     assert morning.size == 5
-    assert content.waypoints == (("Parking", (45.0, 5.0)),)
+    assert content.waypoints == (Wpt("Parking", (45.0, 5.0)),)
 
 
 ##
@@ -123,7 +133,8 @@ def test_simplify_tolerance():
 #
 def test_to_track_keeps_geometry():
     points = zigzag()
-    waypoints, segments = to_track(Candidate("Zigzag", TRACK, (points,)))
+    waypoints, segments, marks, pois = to_track(Candidate("Zigzag", TRACK, (points,)))
+    assert marks == [None] * len(waypoints) and pois == []
     assert waypoints[0] == points[0] and waypoints[-1] == points[-1]
     assert len(segments) == len(waypoints) - 1
     assert all(mode == IMPORTED for mode, _geometry in segments)
@@ -141,7 +152,7 @@ def test_to_track_keeps_geometry():
 #
 def test_to_track_joins_parts():
     morning = read_gpx(DATA / "several.gpx").candidates[0]
-    waypoints, segments = to_track(morning)
+    waypoints, segments, _marks, _pois = to_track(morning)
     assert [mode for mode, _geometry in segments] == [IMPORTED, IMPORTED, STRAIGHT, IMPORTED]
     assert segments[2][1] == ((45.002, 5.0), (45.01, 5.01))
     assert waypoints == [
@@ -165,11 +176,38 @@ def test_hike_file_round_trip():
             (STRAIGHT, ((45.0001, 5.0001), (45.01, 5.0))),
         ],
     )
+    track.set_mark(1, Mark("Col du Coq", "pass"))
+    track.add_poi((45.005, 5.01), Mark("Source", "water"))
     content = parse_gpx(track_to_gpx(track, "Loop", waypoints=True))
-    waypoints, segments = to_track(content.candidates[0], content)
+    waypoints, segments, marks, pois = to_track(content.candidates[0], content)
     assert waypoints == pytest.approx(track.points())
     assert [len(geometry) for _mode, geometry in segments] == [3, 2]
     assert all(mode == IMPORTED for mode, _geometry in segments)
+    assert marks == [None, Mark("Col du Coq", "pass"), None]
+    assert pois == [Poi((45.005, 5.01), Mark("Source", "water"))]
+
+
+##
+#  \brief Without its unmarked waypoints, a Hike file keeps its marked ones.
+#
+#       The file is simplified, but the marked waypoint lying on the track
+#       is kept as a waypoint, with its mark.
+#
+def test_hike_file_with_marked_waypoints_only():
+    points = zigzag()
+    track = Track()
+    track.load(
+        [points[0], points[137], points[-1]],
+        [(IMPORTED, points[:138]), (IMPORTED, points[137:])],
+        [Mark("", "parking"), Mark("Pont", "bridge"), None],
+        [Poi((45.0, 5.1), Mark("Gîte", "shelter"))],
+    )
+    content = parse_gpx(track_to_gpx(track, "Zigzag"))
+    waypoints, _segments, marks, pois = to_track(content.candidates[0], content)
+    assert len(waypoints) > 3
+    assert marks[0] == Mark("", "parking")
+    assert marks[waypoints.index(points[137])] == Mark("Pont", "bridge")
+    assert pois == [Poi((45.0, 5.1), Mark("Gîte", "shelter"))]
 
 
 ##
@@ -177,12 +215,50 @@ def test_hike_file_round_trip():
 #
 def test_hike_file_without_matching_waypoints():
     points = zigzag()
-    content = GpxFile("Hike 1.0", (Candidate("", TRACK, (points,)),), (("1", points[0]),))
-    waypoints, _segments = to_track(content.candidates[0], content)
+    content = GpxFile("Hike 1.0", (Candidate("", TRACK, (points,)),), (Wpt("1", points[0]),))
+    waypoints, _segments, marks, _pois = to_track(content.candidates[0], content)
     assert len(waypoints) == len(simplify(points))
-    stranger = GpxFile("Other", content.candidates, (("1", points[0]), ("2", points[-1])))
-    waypoints, _segments = to_track(stranger.candidates[0], stranger)
+    assert not any(marks)
+    stranger = GpxFile("Other", content.candidates, (Wpt("1", points[0]), Wpt("2", points[-1])))
+    waypoints, _segments, _marks, _pois = to_track(stranger.candidates[0], stranger)
     assert len(waypoints) == len(simplify(points))
+
+
+##
+#  \brief The wpt elements of another application become points of interest.
+#
+#       Their kind comes from the type, then from the symbol.
+#
+def test_foreign_wpts_become_pois():
+    content = parse_gpx(
+        """<?xml version="1.0"?>
+<gpx version="1.1" creator="Other" xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="45.2" lon="5.2"><name>Pic</name><sym>Summit</sym></wpt>
+  <wpt lat="45.3" lon="5.3"><name>Eau</name><sym>Flag, Red</sym><type>water</type></wpt>
+  <wpt lat="45.4" lon="5.4"></wpt>
+  <wpt lat="45.0" lon="5.0"><name>Départ</name></wpt>
+  <trk><trkseg>
+    <trkpt lat="45.0" lon="5.0"></trkpt>
+    <trkpt lat="45.001" lon="5.0"></trkpt>
+  </trkseg></trk>
+</gpx>"""
+    )
+    _waypoints, _segments, marks, pois = to_track(content.candidates[0], content)
+    assert marks == [Mark("Départ", OTHER), None]
+    assert pois == [
+        Poi((45.2, 5.2), Mark("Pic", "summit")),
+        Poi((45.3, 5.3), Mark("Eau", "water")),
+        Poi((45.4, 5.4), Mark("", OTHER)),
+    ]
+
+
+##
+#  \brief Forced points are kept by the simplification.
+#
+def test_simplify_forced():
+    line = [(45.0 + index * 1e-4, 5.0) for index in range(50)]
+    assert simplify(line, forced={20, 31}) == [0, 20, 31, 49]
+    assert simplify(line, forced={0, 99}) == [0, 49]
 
 
 ##
@@ -190,7 +266,7 @@ def test_hike_file_without_matching_waypoints():
 #
 def test_route_import():
     route = read_gpx(DATA / "several.gpx").candidates[2]
-    waypoints, segments = to_track(route)
+    waypoints, segments, _marks, _pois = to_track(route)
     assert waypoints == [(44.0, 4.0), (44.01, 4.0), (44.01, 4.01)]
     total = sum(
         distance_metres(a, b)
