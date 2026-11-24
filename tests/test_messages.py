@@ -40,15 +40,16 @@ def raised_messages(module, names):
 
 
 ##
-#  \brief Every message raised by routing, calibration and project is in the table.
+#  \brief Every message raised by the Qt-free modules is in the table.
 #
 def test_every_message_is_known():
     raised = (
         raised_messages("routing.py", {"NoRoute", "OverpassError"})
         | raised_messages("calibration.py", {"ValueError"})
         | raised_messages("project.py", {"ProjectError"})
+        | raised_messages("gpx_import.py", {"GpxImportError"})
     )
-    assert len(raised) == 17
+    assert len(raised) == 19
     assert raised <= messages.known_messages()
 
 

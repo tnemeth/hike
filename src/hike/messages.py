@@ -1,6 +1,6 @@
 # Translation of the error messages raised by the Qt-free modules.
 #
-# The routing, calibration and project modules do not use Qt: their
+# The routing, calibration, project and GPX import modules do not use Qt: their
 # errors carry English messages. The interface translates them here, with a
 # table of the known messages in the "Messages" translation context.
 
@@ -52,6 +52,11 @@ def _table():
             "Messages", "{0} uses format version {1}; this version of Hike reads up to version {2}"
         ),
         "{0} is damaged: {1}": translate("Messages", "{0} is damaged: {1}"),
+        # gpx_import.py
+        "{0} is not a valid GPX file: {1}": translate(
+            "Messages", "{0} is not a valid GPX file: {1}"
+        ),
+        "{0} has no track or route": translate("Messages", "{0} has no track or route"),
     }
 
 
@@ -70,7 +75,8 @@ def known_messages():
 ##
 #  \brief Translate the message of an exception.
 #
-#       An exception with "template" and "values" attributes (ProjectError)
+#       An exception with "template" and "values" attributes (ProjectError,
+#       GpxImportError)
 #       is translated through its template, then filled with its values.
 #       Other exceptions are translated through their whole message. An
 #       unknown message is returned in English.
