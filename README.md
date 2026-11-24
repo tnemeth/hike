@@ -123,6 +123,25 @@ sudo apt install ./dist/hike_*_all.deb
 Then start Hike from the desktop menu, or with `hike`. See `man hike`.
 
 
+### Installed files
+
+| Path                                              | Content                     |
+|---------------------------------------------------|-----------------------------|
+| `/usr/bin/hike`                                   | Launcher                    |
+| `/usr/lib/python3/dist-packages/hike/`            | Code, translations, icon    |
+| `/usr/share/applications/hike.desktop`            | Desktop menu entry          |
+| `/usr/share/icons/hicolor/scalable/apps/hike.svg` | Icon                        |
+| `/usr/share/man/man1/hike.1.gz`                   | Manual page                 |
+| `/usr/share/man/fr/man1/hike.1.gz`                | Manual page in French       |
+| `/usr/share/doc/hike/`                            | License, changelog          |
+
+`/usr/bin/hike` is a small launcher generated when the package is built,
+from `[project.scripts]` in `pyproject.toml`. The repository therefore
+has no `bin/` folder: from the sources, run `python3 -m hike`.
+
+User settings are kept in `~/.config/Hike/Hike.conf`.
+
+
 ## Development
 
 Tests use pytest and pytest-qt, without display:
