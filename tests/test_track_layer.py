@@ -708,3 +708,16 @@ def test_add_poi(drawn, monkeypatch):
     assert not window.add_poi_action.isChecked()
     window.undo_action.trigger()
     assert len(window.track.pois()) == 1
+
+
+##
+#  \brief The profile labels marked waypoints by name, else by kind.
+#
+# @param drawn          window with three waypoints
+#
+def test_profile_marks(drawn):
+    window, _positions = drawn
+    assert window.profile_view.marks == [None, None, None]
+    window.track.set_mark(0, Mark("Col", "pass"))
+    window.track.set_mark(1, Mark("", "water"))
+    assert window.profile_view.marks == ["Col", "Drinking water", None]

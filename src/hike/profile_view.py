@@ -1,7 +1,8 @@
 # Elevation profile panel.
 #
 # ProfileView draws an elevation.Profile: elevation against distance, with
-# round axis ticks and a numbered line at each waypoint. Hovering the curve
+# round axis ticks and a numbered line at each waypoint; a marked waypoint
+# gets a solid line and its name. Hovering the curve
 # shows the distance and elevation under the mouse and reports the position,
 # so that the map can mark it.
 
@@ -28,6 +29,9 @@ MIN_ELEVATION_SPAN = 20.0
 FILL_ALPHA = 70
 GRID_ALPHA = 60
 WAYPOINT_COLOR = "#7f7f7f"
+# Line of a marked waypoint, and widest label beside it, pixels.
+MARK_COLOR = "#333333"
+MARK_LABEL_WIDTH = 160
 
 
 ##
@@ -103,6 +107,8 @@ class ProfileView(QtWidgets.QWidget):
         self.profile = None
         ## State of the profile: profiler EMPTY, LOADING, READY or FAILED.
         self.state = EMPTY
+        ## Label of each waypoint, or None for an unmarked one.
+        self.marks = []
         self._hover = None
         self.setMouseTracking(True)
         self.setMinimumHeight(100)
@@ -129,6 +135,33 @@ class ProfileView(QtWidgets.QWidget):
         self.profile = profile
         self._clear_hover()
         self.update()
+
+    ##
+    #  \brief Change the labels of the marked waypoints.
+    #
+    # @param marks          label of each waypoint, or None for an unmarked
+    #                       one, in track order
+    #
+    def set_marks(self, marks):
+        marks = list(marks)
+        if marks != self.marks:
+            self.marks = marks
+            self.update()
+
+    ##
+    #  \brief Return the text shown beside a waypoint line.
+    #
+    #       A marked waypoint shows "number · label"; an unmarked one its
+    #       number only.
+    #
+    # @param number         waypoint number, from 1
+    # @return               (text, True when the waypoint is marked)
+    #
+    def waypoint_text(self, number):
+        label = self.marks[number - 1] if number <= len(self.marks) else None
+        if label is None:
+            return str(number), False
+        return f"{number} · {label}", True
 
     ##
     #  \brief Change the state, which chooses the text shown without profile.
@@ -336,12 +369,15 @@ class ProfileView(QtWidgets.QWidget):
             painter.drawText(QtCore.QPointF(left, plot.bottom() + 4 + metrics.ascent()), label)
 
         # Waypoints: dashed vertical lines, numbered from 1 beside their top.
+        # Marked waypoints: solid lines, with their label.
         dash = QtGui.QPen(QtGui.QColor(WAYPOINT_COLOR), 1, Qt.PenStyle.DashLine)
+        solid = QtGui.QPen(QtGui.QColor(MARK_COLOR), 1.5)
         for number, distance in enumerate(profile.waypoints, start=1):
             x = x_of(distance)
-            painter.setPen(dash)
+            label, marked = self.waypoint_text(number)
+            painter.setPen(solid if marked else dash)
             painter.drawLine(QtCore.QPointF(x, plot.top()), QtCore.QPointF(x, plot.bottom()))
-            label = str(number)
+            label = metrics.elidedText(label, Qt.TextElideMode.ElideRight, MARK_LABEL_WIDTH)
             width = metrics.horizontalAdvance(label)
             left = x + 3 if x + 3 + width <= plot.right() else x - 3 - width
             painter.setPen(text_color)

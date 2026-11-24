@@ -5,7 +5,7 @@ from pathlib import Path
 
 from hike import __version__, elevation, geo, gpx_import, messages
 from hike import project as project_io
-from hike.dialogs import GoToDialog, GpxFileDialog
+from hike.dialogs import GoToDialog, GpxFileDialog, kind_label
 from hike.geocoder import PlaceSearch
 from hike.gpx_export import track_points, track_to_gpx
 from hike.image_editor import ImageEditor
@@ -166,6 +166,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.profile_controller.profile_changed.connect(self.profile_view.set_profile)
         self.profile_controller.state_changed.connect(self.profile_view.set_state)
         self.profile_view.set_state(self.profile_controller.state)
+        self.track.subscribe(self._update_profile_marks)
         self.profile_view.hovered.connect(self.track_layer.show_marker)
         self.profile_view.left.connect(self.track_layer.hide_marker)
         self.profile_dock = QtWidgets.QDockWidget(self.tr("Profile"), self)
@@ -1419,6 +1420,18 @@ class MainWindow(QtWidgets.QMainWindow):
             self.hint_label.setText(self.tr("Click the place of the point of interest."))
         else:
             self._show_draw_hint(self.draw_action.isChecked())
+
+    ##
+    #  \brief Give the profile the labels of the marked waypoints.
+    #
+    #       A marked waypoint is labelled by its name, or by its kind when
+    #       it has no name.
+    #
+    def _update_profile_marks(self):
+        self.profile_view.set_marks(
+            None if mark is None else mark.name or kind_label(mark.kind)
+            for mark in self.track.marks()
+        )
 
     ##
     #  \brief Follow the selection of the track editor.

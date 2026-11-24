@@ -129,6 +129,24 @@ def test_draw_profile(view):
 
 
 ##
+#  \brief Marked waypoints show their label beside their number.
+#
+#       A label list shorter than the waypoints leaves the others
+#       unmarked; the profile is still drawn.
+#
+# @param view           panel under test
+#
+def test_marked_waypoints(view):
+    view.set_profile(make_profile())
+    view.set_state(READY)
+    view.set_marks([None, "Col du Coq " * 10])
+    assert view.waypoint_text(1) == ("1", False)
+    assert view.waypoint_text(2) == ("2 · " + "Col du Coq " * 10, True)
+    assert view.waypoint_text(3) == ("3", False)
+    assert not render(view).isNull()
+
+
+##
 #  \brief Hovering emits the position under the mouse; leaving clears it.
 #
 # @param qtbot          pytest-qt helper
