@@ -1,7 +1,83 @@
 # Small dialogs of the main window.
 
 from hike import geo
-from hike.qt import QtWidgets
+from hike.qt import QtCore, QtWidgets
+from hike.track import KINDS, OTHER, Mark
+
+
+##
+#  \brief Return the translated label of a kind of mark.
+#
+#       The table is built at each call, so that it follows the installed
+#       translators. Each text appears literally in a translate() call,
+#       where pylupdate6 finds it.
+#
+# @param kind           key of hike.track.KINDS; an unknown one counts as
+#                       OTHER
+# @return               label in the interface language
+#
+def kind_label(kind):
+    translate = QtCore.QCoreApplication.translate
+    labels = {
+        "pass": translate("Kinds", "Pass"),
+        "summit": translate("Kinds", "Summit"),
+        "crossing": translate("Kinds", "Crossing"),
+        "bridge": translate("Kinds", "Bridge"),
+        "water": translate("Kinds", "Drinking water"),
+        "shelter": translate("Kinds", "Hut, shelter"),
+        "viewpoint": translate("Kinds", "Viewpoint"),
+        "parking": translate("Kinds", "Parking"),
+        "campsite": translate("Kinds", "Campsite"),
+        "danger": translate("Kinds", "Danger"),
+        "other": translate("Kinds", "Other"),
+    }
+    return labels.get(kind, labels[OTHER])
+
+
+##
+#  \brief Dialog asking for the name and kind of a marked point.
+#
+class MarkDialog(QtWidgets.QDialog):
+    ##
+    #  \brief Build the dialog, pre-filled with a mark.
+    #
+    # @param title          window title
+    # @param mark           initial hike.track.Mark, or None for an empty
+    #                       name and the kind OTHER
+    # @param parent         parent widget
+    #
+    def __init__(self, title, mark=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        mark = mark or Mark()
+
+        self.name_edit = QtWidgets.QLineEdit(mark.name, self)
+        self.kind_box = QtWidgets.QComboBox(self)
+        for kind in KINDS:
+            self.kind_box.addItem(kind_label(kind), kind)
+        self.kind_box.setCurrentIndex(max(0, self.kind_box.findData(mark.kind)))
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+
+        form = QtWidgets.QFormLayout(self)
+        form.addRow(self.tr("Name:"), self.name_edit)
+        form.addRow(self.tr("Type:"), self.kind_box)
+        form.addRow(buttons)
+        self.name_edit.setFocus()
+
+    ##
+    #  \brief Return the mark entered.
+    #
+    # @return               hike.track.Mark
+    #
+    def mark(self):
+        return Mark(self.name_edit.text().strip(), self.kind_box.currentData())
 
 
 ##

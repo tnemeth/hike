@@ -199,7 +199,8 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     #       Each action gets its shortcut and is connected to its handler.
     #       "Follow paths" starts checked, and "Close project" starts disabled.
-    #       Escape cancels a calibration pair entry.
+    #       Escape cancels a calibration pair entry, or else drops the
+    #       selected point; Delete deletes that point.
     #
     def _create_actions(self):
         self.quit_action = QAction(self.tr("&Quit"), self)
@@ -272,8 +273,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.draw_action.setToolTip(
             self.tr(
                 "Click: add a waypoint at the end. "
-                "Drag the track: insert a waypoint. Drag a waypoint: move it. "
-                "Right-click a waypoint: delete it; a segment: follow paths or straight line."
+                "Drag the track: insert a waypoint. Click a point: select it; drag it: move it. "
+                "Right-click a point: name or delete it; a segment: follow paths or straight line."
             )
         )
         self.draw_action.toggled.connect(self._set_draw_mode)
@@ -290,10 +291,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.retry_routes_action = QAction(self.tr("Retry &failed routes"), self)
         self.retry_routes_action.triggered.connect(self.route_controller.retry_failed)
 
-        self.cancel_pair_action = QAction(self.tr("Cancel pair"), self)
+        self.cancel_pair_action = QAction(self.tr("Cancel"), self)
         self.cancel_pair_action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Escape))
-        self.cancel_pair_action.triggered.connect(self.underlay.cancel_pair)
+        self.cancel_pair_action.triggered.connect(self.cancel)
         self.addAction(self.cancel_pair_action)
+
+        self.delete_point_action = QAction(self.tr("&Delete selected point"), self)
+        self.delete_point_action.setShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Delete))
+        self.delete_point_action.setEnabled(False)
+        self.delete_point_action.triggered.connect(self.track_editor.delete_selection)
+        self.track_editor.selection_changed.connect(self._on_selection_changed)
 
         self.clear_track_action = QAction(self.tr("&Clear track"), self)
         self.clear_track_action.triggered.connect(self.track_editor.clear)
@@ -327,6 +334,7 @@ class MainWindow(QtWidgets.QMainWindow):
         edit_menu.addAction(self.draw_action)
         edit_menu.addAction(self.follow_paths_action)
         edit_menu.addAction(self.retry_routes_action)
+        edit_menu.addAction(self.delete_point_action)
         edit_menu.addAction(self.clear_track_action)
 
         view_menu = self.menuBar().addMenu(self.tr("&View"))
@@ -1342,6 +1350,26 @@ class MainWindow(QtWidgets.QMainWindow):
         if cursor is None:
             cursor = self.track_editor.hover(x, y)
         return cursor
+
+    ##
+    #  \brief Cancel what is under way (Escape).
+    #
+    #       A calibration pair entry is cancelled first; otherwise the
+    #       selected point is dropped.
+    #
+    def cancel(self):
+        if self.underlay.is_picking():
+            self.underlay.cancel_pair()
+        else:
+            self.track_editor.clear_selection()
+
+    ##
+    #  \brief Follow the selection of the track editor.
+    #
+    #       "Delete selected point" is enabled only with a selection.
+    #
+    def _on_selection_changed(self):
+        self.delete_point_action.setEnabled(self.track_editor.selection is not None)
 
     ##
     #  \brief Turn the "Draw track" mode on or off.

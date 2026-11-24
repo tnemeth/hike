@@ -6,16 +6,22 @@ import pytest
 pytest.importorskip("pytestqt")
 
 from hike import geo  # noqa: E402
+from hike.dialogs import MarkDialog, kind_label  # noqa: E402
 from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
-from hike.track import IMPORTED, ROUTED, STRAIGHT, Track  # noqa: E402
+from hike.track import IMPORTED, KINDS, ROUTED, STRAIGHT, Mark, Track  # noqa: E402
 from hike.track_layer import (  # noqa: E402
+    DELETE,
     END_COLOR,
     FAILED_COLOR,
     IMPORTED_COLOR,
     LINE_COLOR,
+    NAME,
     PENDING_COLOR,
+    POI,
     START_COLOR,
+    UNNAME,
+    WAYPOINT,
     TrackEditor,
     TrackLayer,
 )
@@ -361,18 +367,147 @@ def test_drag_elsewhere_pans(drawn):
 
 
 ##
-#  \brief A right click on a waypoint deletes it.
+#  \brief A click on a waypoint selects it; Delete deletes it, Escape drops it.
+#
+#       The click adds no waypoint. Any change of the track drops the
+#       selection.
 #
 # @param drawn          window with three waypoints
 #
-def test_right_click_deletes(drawn):
+def test_click_selects_waypoint(drawn):
     window, positions = drawn
     view = window.map_view
-    click(view, positions[1], RIGHT)
+    editor = window.track_editor
+    assert not window.delete_point_action.isEnabled()
+    click(view, positions[1])
+    assert len(window.track) == 3
+    assert editor.selection == (WAYPOINT, 1)
+    assert window.delete_point_action.isEnabled()
+    window.cancel_pair_action.trigger()
+    assert editor.selection is None
+    assert not window.delete_point_action.isEnabled()
+
+    click(view, positions[1])
+    window.delete_point_action.trigger()
     assert len(window.track) == 2
     assert len(window.track.segments()) == 1
+    assert editor.selection is None
+    assert window.undo_stack.undoText() == "Delete waypoint"
+
+    click(view, positions[0])
+    window.draw_action.setChecked(False)
+    assert editor.selection is None
+
+
+##
+#  \brief A right click on a waypoint selects it and opens its menu.
+#
+#       "Name…" marks it, "Remove name" unmarks it and "Delete" deletes it,
+#       each as one undoable step. A dismissed menu changes nothing.
+#
+# @param drawn          window with three waypoints
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_right_click_waypoint_menu(drawn, monkeypatch):
+    window, positions = drawn
+    view = window.map_view
+    editor = window.track_editor
+    offered = []
+    monkeypatch.setattr(
+        editor, "choose_point_action", lambda kind, mark: offered.append((kind, mark))
+    )
+    click(view, positions[1], RIGHT)
+    assert offered == [(WAYPOINT, None)]
+    assert editor.selection == (WAYPOINT, 1)
+    assert len(window.track) == 3
+
+    col = Mark("Col", "pass")
+    monkeypatch.setattr(editor, "choose_point_action", lambda kind, mark: NAME)
+    monkeypatch.setattr(editor, "edit_mark", lambda kind, mark: None)
+    click(view, positions[1], RIGHT)
+    assert window.track.marks() == [None, None, None]
+    monkeypatch.setattr(editor, "edit_mark", lambda kind, mark: col)
+    click(view, positions[1], RIGHT)
+    assert window.track.marks() == [None, col, None]
+    assert window.undo_stack.undoText() == "Name waypoint"
+    assert editor.selection == (WAYPOINT, 1)
+
+    monkeypatch.setattr(editor, "choose_point_action", lambda kind, mark: UNNAME)
+    click(view, positions[1], RIGHT)
+    assert window.track.marks() == [None, None, None]
+    window.undo_action.trigger()
+    assert window.track.marks() == [None, col, None]
+
+    monkeypatch.setattr(editor, "choose_point_action", lambda kind, mark: DELETE)
+    click(view, positions[1], RIGHT)
+    assert len(window.track) == 2
     click(view, QtCore.QPoint(1000, 100), RIGHT)
     assert len(window.track) == 2
+
+
+##
+#  \brief Points of interest are selected, dragged, edited and deleted.
+#
+#       They win over a waypoint at the same place.
+#
+# @param drawn          window with three waypoints
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_poi_editing(drawn, monkeypatch):
+    window, positions = drawn
+    view = window.map_view
+    editor = window.track_editor
+    spring = Mark("Source", "water")
+    window.track.add_poi(window.track.points()[2], spring)
+    click(view, positions[2])
+    assert editor.selection == (POI, 0)
+
+    target = positions[2] + QtCore.QPoint(40, 0)
+    expected = to_world(view, target)
+    drag(view, positions[2], target)
+    assert geo.latlon_to_world(*window.track.pois()[0].point) == pytest.approx(expected)
+    assert window.track.points()[2] != window.track.pois()[0].point
+    assert window.undo_stack.undoText() == "Move POI"
+    assert editor.selection == (POI, 0)
+
+    hut = Mark("Refuge", "shelter")
+    monkeypatch.setattr(editor, "choose_point_action", lambda kind, mark: NAME)
+    monkeypatch.setattr(editor, "edit_mark", lambda kind, mark: hut)
+    click(view, target, RIGHT)
+    assert window.track.pois()[0].mark == hut
+    assert window.undo_stack.undoText() == "Edit POI"
+
+    window.delete_point_action.trigger()
+    assert window.track.pois() == []
+    assert window.undo_stack.undoText() == "Delete POI"
+    window.undo_action.trigger()
+    assert window.track.pois()[0].mark == hut
+
+
+##
+#  \brief The point menu offers what fits the point.
+#
+# @param drawn          window with three waypoints
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_point_menu_entries(drawn, monkeypatch):
+    window, _positions = drawn
+    editor = window.track_editor
+    shown = []
+
+    def fake_exec(menu, *args):
+        shown.append([action.text() for action in menu.actions() if not action.isSeparator()])
+        return None
+
+    monkeypatch.setattr(QtWidgets.QMenu, "exec", fake_exec)
+    assert editor.choose_point_action(WAYPOINT, None) is None
+    editor.choose_point_action(WAYPOINT, Mark("Col", "pass"))
+    editor.choose_point_action(POI, Mark("Source", "water"))
+    assert shown == [
+        ["Name…", "Delete"],
+        ["Name…", "Remove name", "Delete"],
+        ["Edit…", "Delete"],
+    ]
 
 
 ##
@@ -411,7 +546,8 @@ def test_right_click_segment_mode(drawn, monkeypatch):
 def test_undo_redo(drawn):
     window, positions = drawn
     full = window.track.points()
-    click(window.map_view, positions[0], RIGHT)
+    click(window.map_view, positions[0])
+    window.delete_point_action.trigger()
     assert len(window.track) == 2
     window.undo_action.trigger()
     assert window.track.points() == full
@@ -453,3 +589,21 @@ def test_pair_entry_has_priority(drawn, monkeypatch):
     click(window.map_view, positions[1])
     assert len(used) == 2
     assert len(window.track) == 3
+
+
+##
+#  \brief The mark dialog is pre-filled and returns the mark entered.
+#
+# @param qapp           pytest-qt application
+#
+def test_mark_dialog(qapp):
+    dialog = MarkDialog("Name waypoint", Mark("Col", "pass"))
+    assert dialog.name_edit.text() == "Col"
+    assert dialog.kind_box.currentData() == "pass"
+    assert dialog.kind_box.count() == len(KINDS)
+    dialog.name_edit.setText("  Pont du Diable ")
+    dialog.kind_box.setCurrentIndex(dialog.kind_box.findData("bridge"))
+    assert dialog.mark() == Mark("Pont du Diable", "bridge")
+    assert MarkDialog("POI").mark() == Mark("", "other")
+    assert kind_label("water") == "Drinking water"
+    assert kind_label("volcano") == "Other"

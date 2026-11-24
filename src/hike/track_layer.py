@@ -4,7 +4,8 @@
 # gestures into track operations, each one pushed to an undo stack.
 
 from hike import geo
-from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand
+from hike.dialogs import MarkDialog
+from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand, Signal
 from hike.track import FAILED, IMPORTED, PENDING, ROUTED, STRAIGHT
 
 Qt = QtCore.Qt
@@ -31,6 +32,13 @@ MARKER_RADIUS = 6
 MARKER_WIDTH = 3
 # Distance (screen pixels) within which a click hits a waypoint or segment.
 PICK_TOLERANCE = 8
+# Kinds of selected points.
+WAYPOINT = "waypoint"
+POI = "poi"
+# Actions of the point menu.
+NAME = "name"
+UNNAME = "unname"
+DELETE = "delete"
 
 
 ##
@@ -267,23 +275,26 @@ def _make_marker():
 
 
 ##
-#  \brief Drag of one waypoint, pushed as a single command on release.
+#  \brief Press on a waypoint or a point of interest: selects it, or drags it.
 #
-#       The track is changed live while dragging. A press released without
-#       moving records nothing.
+#       The track is changed live while dragging, and the drag is pushed as
+#       a single command on release. Either way, the point is selected on
+#       release.
 #
 class _MoveGesture:
     ##
-    #  \brief Start the drag.
+    #  \brief Start the gesture.
     #
     #       A snapshot of the track is taken, to be the "before" state of the
     #       undo command.
     #
     # @param editor         TrackEditor
-    # @param index          index of the dragged waypoint
+    # @param kind           WAYPOINT or POI
+    # @param index          index of the pressed point
     #
-    def __init__(self, editor, index):
+    def __init__(self, editor, kind, index):
         self._editor = editor
+        self._kind = kind
         self._index = index
         self._before = editor.track.snapshot()
         self._moved = False
@@ -291,7 +302,7 @@ class _MoveGesture:
     ##
     #  \brief Follow the cursor.
     #
-    #       The waypoint is moved to the cursor, converted to (lat, lon); the
+    #       The point is moved to the cursor, converted to (lat, lon); the
     #       track notifies its subscribers at each move.
     #
     # @param x              world abscissa of the cursor
@@ -299,17 +310,27 @@ class _MoveGesture:
     #
     def move(self, x, y):
         self._moved = True
-        self._editor.track.move(self._index, geo.world_to_latlon(x, y))
+        point = geo.world_to_latlon(x, y)
+        if self._kind == POI:
+            self._editor.track.move_poi(self._index, point)
+        else:
+            self._editor.track.move(self._index, point)
 
     ##
-    #  \brief End the drag and record it for undo.
+    #  \brief End the gesture: record the drag for undo, select the point.
     #
-    #       A "Move waypoint" command is pushed only if the waypoint moved.
+    #       A "Move waypoint" or "Move POI" command is pushed only if the
+    #       point moved.
     #
     def release(self):
         if self._moved:
-            text = QtCore.QCoreApplication.translate("TrackEditor", "Move waypoint")
+            translate = QtCore.QCoreApplication.translate
+            if self._kind == POI:
+                text = translate("TrackEditor", "Move POI")
+            else:
+                text = translate("TrackEditor", "Move waypoint")
             self._editor.push(text, self._before)
+        self._editor.select(self._kind, self._index)
 
 
 ##
@@ -378,14 +399,20 @@ class _InsertGesture:
 ##
 #  \brief Turns map clicks and drags into undoable track operations.
 #
-#       Does nothing while disabled (outside the "Draw track" mode).
+#       Does nothing while disabled (outside the "Draw track" mode). One
+#       waypoint or point of interest at a time may be selected. Any change
+#       of the track drops the selection, so that it never points to a
+#       shifted index; the gestures select their point after their change.
 #
 class TrackEditor(QtCore.QObject):
+    ## Emitted when the selection changes.
+    selection_changed = Signal()
+
     ##
     #  \brief Create the editor.
     #
-    #       The editor starts disabled. The track and the undo stack are public
-    #       attributes, used by the gestures.
+    #       The editor starts disabled, without selection. The track and the
+    #       undo stack are public attributes, used by the gestures.
     #
     # @param track          Track to edit
     # @param undo_stack     QUndoStack receiving the operations
@@ -398,6 +425,32 @@ class TrackEditor(QtCore.QObject):
         self.undo_stack = undo_stack
         self._map_view = map_view
         self._enabled = False
+        ## Selected point: (WAYPOINT or POI, index), or None.
+        self.selection = None
+        track.subscribe(self.clear_selection)
+
+    ##
+    #  \brief Select a waypoint or a point of interest.
+    #
+    # @param kind           WAYPOINT or POI
+    # @param index          index of the point
+    #
+    def select(self, kind, index):
+        if self.selection != (kind, index):
+            self.selection = (kind, index)
+            self.selection_changed.emit()
+
+    ##
+    #  \brief Drop the selection.
+    #
+    # @return               True when a point was selected
+    #
+    def clear_selection(self):
+        if self.selection is None:
+            return False
+        self.selection = None
+        self.selection_changed.emit()
+        return True
 
     ##
     #  \brief Tell whether the editor reacts to the mouse.
@@ -412,31 +465,35 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Turn the "Draw track" mode on or off.
     #
-    #       Only the flag changes: no signal is emitted and the track is
-    #       left as it is.
+    #       The track is left as it is. Leaving the mode drops the
+    #       selection.
     #
     # @param enabled        True to edit the track with the mouse
     #
     def set_enabled(self, enabled):
         self._enabled = bool(enabled)
+        if not self._enabled:
+            self.clear_selection()
 
     ##
-    #  \brief Handle a left-button press: grab a waypoint or a segment.
+    #  \brief Handle a left-button press: grab a point or a segment.
     #
-    #       A waypoint within the pick tolerance wins and is dragged. Otherwise,
-    #       a nearby segment gets a new waypoint at the pressed point. The
-    #       track is not changed until the gesture moves or is released.
+    #       A point of interest, then a waypoint, within the pick tolerance
+    #       is selected or dragged. Otherwise, a nearby segment gets a new
+    #       waypoint at the pressed point. The track is not changed until the
+    #       gesture moves or is released.
     #
     # @param x              world abscissa
     # @param y              world ordinate
-    # @return               gesture moving or inserting a waypoint, or None
+    # @return               gesture selecting, moving or inserting a point,
+    #                       or None
     #
     def press(self, x, y):
         if not self._enabled:
             return None
-        index = self.track.nearest_point(x, y, self._tolerance())
-        if index is not None:
-            return _MoveGesture(self, index)
+        hit = self._point_at(x, y)
+        if hit is not None:
+            return _MoveGesture(self, *hit)
         hit = self.track.nearest_segment(x, y, self._tolerance())
         if hit is not None:
             return _InsertGesture(self, *hit)
@@ -456,10 +513,9 @@ class TrackEditor(QtCore.QObject):
     def hover(self, x, y):
         if not self._enabled:
             return None
-        tolerance = self._tolerance()
         if (
-            self.track.nearest_point(x, y, tolerance) is not None
-            or self.track.nearest_segment(x, y, tolerance) is not None
+            self._point_at(x, y) is not None
+            or self.track.nearest_segment(x, y, self._tolerance()) is not None
         ):
             return QtCore.Qt.CursorShape.OpenHandCursor
         return QtCore.Qt.CursorShape.CrossCursor
@@ -490,11 +546,12 @@ class TrackEditor(QtCore.QObject):
         return True
 
     ##
-    #  \brief Handle a right click: delete a waypoint or change a segment mode.
+    #  \brief Handle a right click: menu of a point, or mode of a segment.
     #
-    #       A waypoint under the cursor is deleted. Otherwise, a menu offers
-    #       the mode of the segment under it. An undo command is pushed only
-    #       when the track really changed.
+    #       A point under the cursor is selected, and its menu offers to
+    #       name, edit or delete it. Otherwise, a menu offers the mode of the
+    #       segment under the cursor. An undo command is pushed only when the
+    #       track really changed.
     #
     # @param x              world abscissa
     # @param y              world ordinate
@@ -503,12 +560,19 @@ class TrackEditor(QtCore.QObject):
     def right_click(self, x, y):
         if not self._enabled:
             return False
-        index = self.track.nearest_point(x, y, self._tolerance())
-        if index is not None:
-            before = self.track.snapshot()
-            self.track.remove(index)
-            self.push(self.tr("Delete waypoint"), before)
-            return True
+        hit = self._point_at(x, y)
+        if hit is not None:
+            kind, index = hit
+            self.select(kind, index)
+            action = self.choose_point_action(kind, self._mark_of(kind, index))
+            if action == DELETE:
+                return self.delete_selection()
+            if action == UNNAME:
+                return self._set_mark(kind, index, None)
+            if action == NAME:
+                mark = self.edit_mark(kind, self._mark_of(kind, index))
+                return mark is not None and self._set_mark(kind, index, mark)
+            return False
         hit = self.track.nearest_segment(x, y, self._tolerance())
         if hit is None:
             return False
@@ -548,12 +612,69 @@ class TrackEditor(QtCore.QObject):
         return None
 
     ##
-    #  \brief Remove every waypoint, as one undoable operation.
+    #  \brief Ask what to do with a point, with a menu at the mouse cursor.
+    #
+    #       A waypoint offers "Name…", "Remove name" when it is marked, and
+    #       "Delete". A point of interest offers "Edit…" and "Delete".
+    #
+    # @param kind           WAYPOINT or POI
+    # @param mark           current hike.track.Mark of the point, or None
+    # @return               NAME, UNNAME or DELETE, or None when the menu is
+    #                       dismissed
+    #
+    def choose_point_action(self, kind, mark):
+        menu = QtWidgets.QMenu(self._map_view)
+        actions = {}
+        if kind == POI:
+            actions[menu.addAction(self.tr("Edit…"))] = NAME
+        else:
+            actions[menu.addAction(self.tr("Name…"))] = NAME
+            if mark is not None:
+                actions[menu.addAction(self.tr("Remove name"))] = UNNAME
+        menu.addSeparator()
+        actions[menu.addAction(self.tr("Delete"))] = DELETE
+        return actions.get(menu.exec(QtGui.QCursor.pos()))
+
+    ##
+    #  \brief Ask the name and kind of a point.
+    #
+    # @param kind           WAYPOINT or POI
+    # @param mark           current hike.track.Mark, or None
+    # @return               new hike.track.Mark, or None when cancelled
+    #
+    def edit_mark(self, kind, mark):
+        title = self.tr("Point of interest") if kind == POI else self.tr("Name waypoint")
+        dialog = MarkDialog(title, mark, self._map_view)
+        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return None
+        return dialog.mark()
+
+    ##
+    #  \brief Delete the selected point, as one undoable operation.
+    #
+    # @return               True when a point was deleted
+    #
+    def delete_selection(self):
+        if self.selection is None:
+            return False
+        kind, index = self.selection
+        before = self.track.snapshot()
+        if kind == POI:
+            self.track.remove_poi(index)
+            self.push(self.tr("Delete POI"), before)
+        else:
+            self.track.remove(index)
+            self.push(self.tr("Delete waypoint"), before)
+        return True
+
+    ##
+    #  \brief Remove every waypoint and point of interest, as one undoable
+    #         operation.
     #
     #       An empty track is left alone, so no command is pushed.
     #
     def clear(self):
-        if not len(self.track):
+        if not len(self.track) and not self.track.pois():
             return
         before = self.track.snapshot()
         self.track.clear()
@@ -581,3 +702,58 @@ class TrackEditor(QtCore.QObject):
     #
     def _tolerance(self):
         return PICK_TOLERANCE / geo.zoom_scale(self._map_view.zoom())
+
+    ##
+    #  \brief Find the point under a world position.
+    #
+    #       Points of interest come first, as they are drawn on top.
+    #
+    # @param x              world abscissa
+    # @param y              world ordinate
+    # @return               (POI or WAYPOINT, index), or None
+    #
+    def _point_at(self, x, y):
+        tolerance = self._tolerance()
+        index = self.track.nearest_poi(x, y, tolerance)
+        if index is not None:
+            return POI, index
+        index = self.track.nearest_point(x, y, tolerance)
+        if index is not None:
+            return WAYPOINT, index
+        return None
+
+    ##
+    #  \brief Return the mark of a point.
+    #
+    # @param kind           WAYPOINT or POI
+    # @param index          index of the point
+    # @return               hike.track.Mark, or None
+    #
+    def _mark_of(self, kind, index):
+        if kind == POI:
+            return self.track.pois()[index].mark
+        return self.track.marks()[index]
+
+    ##
+    #  \brief Change the mark of a point, as one undoable operation.
+    #
+    #       The point stays selected.
+    #
+    # @param kind           WAYPOINT or POI
+    # @param index          index of the point
+    # @param mark           new hike.track.Mark; None removes the mark of a
+    #                       waypoint
+    # @return               True when the mark changed
+    #
+    def _set_mark(self, kind, index, mark):
+        before = self.track.snapshot()
+        if kind == POI:
+            changed = self.track.set_poi_mark(index, mark)
+            text = self.tr("Edit POI")
+        else:
+            changed = self.track.set_mark(index, mark)
+            text = self.tr("Name waypoint") if mark is not None else self.tr("Remove name")
+        if changed:
+            self.push(text, before)
+        self.select(kind, index)
+        return changed
