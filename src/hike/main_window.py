@@ -3,7 +3,7 @@
 import tempfile
 from pathlib import Path
 
-from hike import __version__, elevation, geo, messages
+from hike import __version__, elevation, geo, gpx_import, messages
 from hike import project as project_io
 from hike.dialogs import GoToDialog, GpxFileDialog
 from hike.geocoder import PlaceSearch
@@ -28,7 +28,7 @@ from hike.router import RouteController, Router
 from hike.routing import OverpassCache
 from hike.tiles import TileCache, TileLoader
 from hike.track import FAILED, ROUTED, STRAIGHT, Track, format_length
-from hike.track_layer import TrackEditor, TrackLayer
+from hike.track_layer import TrackCommand, TrackEditor, TrackLayer
 from hike.underlay import UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
@@ -45,6 +45,10 @@ START_ZOOM_KEY = "start/zoom"
 SAVE = "save"
 DISCARD = "discard"
 CANCEL = "cancel"
+
+# Answers of ask_import_mode().
+REPLACE = "replace"
+APPEND = "append"
 
 
 ##
@@ -113,6 +117,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._project_start = None
         self._saved_state = None
         self._gpx_waypoints = False
+        self._import_name = None
         self.place_search = place_search or PlaceSearch(parent=self)
         self.place_search.finished.connect(self._on_places_found)
         self.place_search.failed.connect(self._on_search_failed)
@@ -228,6 +233,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.export_gpx_action.setShortcut(QtGui.QKeySequence("Ctrl+E"))
         self.export_gpx_action.triggered.connect(self.export_gpx_dialog)
 
+        self.import_gpx_action = QAction(self.tr("Im&port GPX…"), self)
+        self.import_gpx_action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+I"))
+        self.import_gpx_action.triggered.connect(self.import_gpx_dialog)
+
         self.show_image_action = QAction(self.tr("Show &image"), self)
         self.show_image_action.setCheckable(True)
         self.show_image_action.setChecked(True)
@@ -290,6 +299,7 @@ class MainWindow(QtWidgets.QMainWindow):
         file_menu.addAction(self.close_project_action)
         file_menu.addSeparator()
         file_menu.addAction(self.open_image_action)
+        file_menu.addAction(self.import_gpx_action)
         file_menu.addAction(self.export_gpx_action)
         file_menu.addSeparator()
         file_menu.addAction(self.quit_action)
@@ -821,6 +831,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._restore_image(data.image)
         self.track.load(data.waypoints, data.segments)
         self.undo_stack.clear()
+        self._import_name = None
         self.project_dir = folder
         self._project_start = data.start
         self._project_changed()
@@ -841,6 +852,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.underlay.remove()
         self.track.load([], [])
         self.undo_stack.clear()
+        self._import_name = None
         self._use_caches(None)
         self.project_dir = None
         self._project_start = None
@@ -851,14 +863,17 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Ask for a GPX file and export the track there.
     #
-    #       The proposed file is named after the project, beside its folder,
-    #       or "track.gpx" in the home folder. The "Include waypoints" choice
-    #       is remembered for the next export.
+    #       The proposed file is named after the last imported GPX file, or
+    #       after the project, beside its folder, or "track.gpx" in the home
+    #       folder. The "Include waypoints" choice is remembered for the next
+    #       export.
     #
     # @return              True when exported
     #
     def export_gpx_dialog(self):
         name = self.project_dir.name if self.project_dir is not None else "track"
+        if self._import_name:
+            name = self._import_name
         directory = self.project_dir.parent if self.project_dir is not None else Path.home()
         choice = self.choose_gpx_file(directory / f"{name}.gpx", self._gpx_waypoints)
         if choice is None:
@@ -900,6 +915,117 @@ class MainWindow(QtWidgets.QMainWindow):
             text = self.tr("Track exported without elevations: {0}").format(path)
         self.statusBar().showMessage(text, 10000)
         return True
+
+    ##
+    #  \brief Ask for a GPX file and import it.
+    #
+    # @return              True when a track was imported
+    #
+    def import_gpx_dialog(self):
+        path = self.choose_gpx_import_file()
+        if not path:
+            return False
+        return self.import_gpx(path)
+
+    ##
+    #  \brief Import a track or a route of a GPX file.
+    #
+    #       With several tracks or routes, one is chosen in a list. A track
+    #       already drawn is replaced or extended, as the user chooses. The
+    #       import is one undoable command, and the file name is proposed by
+    #       the next export. A file that cannot be read shows an error dialog.
+    #
+    # @param path          GPX file
+    # @return               True when a track was imported
+    #
+    def import_gpx(self, path):
+        try:
+            content = gpx_import.read_gpx(path)
+        except gpx_import.GpxImportError as error:
+            self.show_error(self.tr("Import GPX"), messages.translated(error))
+            return False
+        candidates = content.candidates
+        candidate = candidates[0] if len(candidates) == 1 else self.choose_gpx_candidate(candidates)
+        if candidate is None:
+            return False
+        mode = REPLACE
+        if len(self.track):
+            mode = self.ask_import_mode()
+            if mode is None:
+                return False
+        points, segments = gpx_import.to_track(candidate, content)
+        before = self.track.snapshot()
+        if mode == APPEND:
+            self.track.extend(points, segments, self.track.default_mode)
+        else:
+            self.track.load(points, segments)
+        self.undo_stack.push(
+            TrackCommand(self.track, self.tr("Import GPX"), before, self.track.snapshot())
+        )
+        self._import_name = Path(path).stem
+        self.statusBar().showMessage(
+            self.tr("Track imported: {0} waypoints").format(len(points)), 10000
+        )
+        return True
+
+    ##
+    #  \brief Ask for the GPX file to import.
+    #
+    # @return              file path (str), empty when cancelled
+    #
+    def choose_gpx_import_file(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, self.tr("Import GPX"), str(Path.home()), self.tr("GPX files (*.gpx)")
+        )
+        return path
+
+    ##
+    #  \brief Ask which track or route of a GPX file to import.
+    #
+    #       Each entry gives the name, the kind and the number of points.
+    #
+    # @param candidates    list of gpx_import.Candidate
+    # @return               chosen Candidate, or None when cancelled
+    #
+    def choose_gpx_candidate(self, candidates):
+        labels = []
+        for number, candidate in enumerate(candidates, start=1):
+            kind = self.tr("Track") if candidate.kind == gpx_import.TRACK else self.tr("Route")
+            name = candidate.name or f"{kind} {number}"
+            labels.append(
+                self.tr("{0} ({1}, {2} points)").format(name, kind.lower(), candidate.size)
+            )
+        label, ok = QtWidgets.QInputDialog.getItem(
+            self, self.tr("Import GPX"), self.tr("Tracks in the file:"), labels, 0, False
+        )
+        if not ok:
+            return None
+        return candidates[labels.index(label)]
+
+    ##
+    #  \brief Ask whether the imported track replaces the current one or follows it.
+    #
+    # @return              REPLACE, APPEND, or None when cancelled
+    #
+    def ask_import_mode(self):
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+        box.setWindowTitle(self.tr("Import GPX"))
+        box.setText(
+            self.tr("A track is already drawn. Replace it, or add the imported track after it?")
+        )
+        role = QtWidgets.QMessageBox.ButtonRole
+        replace = box.addButton(self.tr("&Replace"), role.AcceptRole)
+        append = box.addButton(self.tr("&Add after"), role.AcceptRole)
+        box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(replace)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is replace:
+            return REPLACE
+        if clicked is append:
+            return APPEND
+        return None
 
     ##
     #  \brief Ask what to do with unsaved changes, then do it.

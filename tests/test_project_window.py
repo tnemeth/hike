@@ -1,5 +1,7 @@
 # Project tests in the main window: save, reopen, close, unsaved changes
-# and GPX export (no network).
+# and GPX export and import (no network).
+
+from pathlib import Path
 
 import gpxpy
 import numpy as np
@@ -393,3 +395,91 @@ def test_elevation_cache_and_export(qtbot, make_window, tmp_path):
     assert all(point.elevation is not None for point in gpx.tracks[0].segments[0].points)
     assert all(waypoint.elevation is not None for waypoint in gpx.waypoints)
     assert "without elevations" not in window.statusBar().currentMessage()
+
+
+DATA_GPX = Path(__file__).parent / "data" / "gpx"
+
+
+##
+#  \brief Importing a GPX file replaces or extends the track, as one undoable step.
+#
+#       With several tracks in the file, the chosen one is imported. The
+#       file name is then proposed by the export.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_import_gpx(make_window, tmp_path, monkeypatch):
+    window = make_window()
+    asked = []
+
+    def choose(candidates):
+        asked.append([candidate.name for candidate in candidates])
+        return candidates[2]
+
+    monkeypatch.setattr(window, "choose_gpx_candidate", choose)
+    assert window.import_gpx(DATA_GPX / "several.gpx")
+    assert asked == [["Morning", "", "Planned"]]
+    assert window.track.points() == [(44.0, 4.0), (44.01, 4.0), (44.01, 4.01)]
+    assert all(segment.mode == "imported" for segment in window.track.segments())
+    assert "3" in window.statusBar().currentMessage()
+
+    monkeypatch.setattr(window, "ask_import_mode", lambda: main_window.APPEND)
+    assert window.import_gpx(DATA_GPX / "several.gpx")
+    assert len(window.track) == 6
+    assert window.track.segments()[2].geometry == ((44.01, 4.01), (44.0, 4.0))
+
+    window.undo_stack.undo()
+    assert len(window.track) == 3
+    monkeypatch.setattr(window, "ask_import_mode", lambda: main_window.REPLACE)
+    assert window.import_gpx(DATA_GPX / "several.gpx")
+    assert len(window.track) == 3
+    monkeypatch.setattr(window, "ask_import_mode", lambda: None)
+    assert not window.import_gpx(DATA_GPX / "several.gpx")
+    window.undo_stack.undo()
+    window.undo_stack.undo()
+    assert len(window.track) == 0
+
+    proposed = []
+    monkeypatch.setattr(
+        window, "choose_gpx_file", lambda path, waypoints: proposed.append(path) or None
+    )
+    window.track.append((45.0, 5.0))
+    window.track.append((45.01, 5.0))
+    window.export_gpx_dialog()
+    assert proposed[-1].name == "several.gpx"
+
+
+##
+#  \brief A file that cannot be imported shows an error and leaves the track alone.
+#
+# @param make_window    window factory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_import_gpx_error(make_window, monkeypatch):
+    window = make_window()
+    errors = []
+    monkeypatch.setattr(window, "show_error", lambda title, text: errors.append(text))
+    assert not window.import_gpx(DATA_GPX / "no_track.gpx")
+    assert errors and "no track or route" in errors[0]
+    assert len(window.track) == 0
+    assert window.undo_stack.count() == 0
+
+
+##
+#  \brief A track exported with its waypoints is imported back with the same waypoints.
+#
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+#
+def test_export_then_import(make_window, tmp_path):
+    window = make_window()
+    for point in ((45.0, 5.0), (45.003, 5.002), (45.004, 5.01), (45.01, 5.0)):
+        window.track.append(point)
+    path = tmp_path / "loop.gpx"
+    assert window.export_gpx(path, waypoints=True)
+    before = window.track.points()
+    window.track.clear()
+    assert window.import_gpx(path)
+    assert window.track.points() == pytest.approx(before)
