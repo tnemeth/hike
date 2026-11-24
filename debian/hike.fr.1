@@ -76,6 +76,17 @@ en cache pour le projet. Il peut ainsi être rouvert hors connexion.
 .B Fichier \(-> Exporter en GPX
 écrit la trace dans un fichier GPX, avec l'altitude de chaque point
 quand les données d'altitude sont disponibles.
+.SS Import GPX
+.B Fichier \(-> Importer un GPX
+lit une trace ou une route d'un fichier GPX.
+Elle remplace la trace, ou s'ajoute à sa suite.
+La trace importée est simplifiée : les points gardés deviennent des
+points de passage, et les segments entre eux gardent la géométrie
+d'origine, dessinée en bleu.
+Déplacer un point de passage fait suivre les chemins à ses segments
+importés ; supprimer un point entre deux segments importés les réunit.
+Un fichier exporté par Hike avec ses points de passage les retrouve.
+Les altitudes du fichier sont ignorées.
 .SH OPTIONS
 .TP
 .BI \-\-lang " CODE"

@@ -43,6 +43,12 @@ packages only: no virtual environment is needed.
   calibration, the start position and the cached map and elevation data,
   so that it can be opened again offline.
 - **GPX export** of the track, with the elevation of every point.
+- **GPX import**: a track or route of a GPX file becomes the track, or is
+  added after it. The track is simplified: the points kept become
+  waypoints, and the segments between them keep the original geometry
+  (drawn in blue). Moving a waypoint turns its imported segments into
+  routed ones; deleting one joins its imported segments. A file exported
+  by Hike with its waypoints gets them back.
 - **Interface** in English and French.
 
 
@@ -56,7 +62,7 @@ Python 3.10 or later, and these Debian packages:
 | `qt6-svg-plugins`  | Application icon                    |
 | `python3-requests` | Downloads (tiles, search, Overpass) |
 | `python3-networkx` | Path following                      |
-| `python3-gpxpy`    | GPX export                          |
+| `python3-gpxpy`    | GPX export and import               |
 | `python3-numpy`    | Image calibration, elevations       |
 
 `python3-pyqt5` can replace or complement `python3-pyqt6`.

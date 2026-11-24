@@ -71,6 +71,16 @@ for the project, so that it can be opened again offline.
 .B File \(-> Export GPX
 writes the track as a GPX file, with the elevation of every point when
 the elevation data is available.
+.SS GPX import
+.B File \(-> Import GPX
+reads a track or a route of a GPX file.
+It replaces the track, or is added after it.
+The imported track is simplified: the points kept become waypoints, and
+the segments between them keep the original geometry, drawn in blue.
+Moving a waypoint turns its imported segments into routed ones; deleting
+a waypoint between two imported segments joins them.
+A file exported by Hike with its waypoints gets them back.
+The elevations of the file are ignored.
 .SH OPTIONS
 .TP
 .BI \-\-lang " CODE"
