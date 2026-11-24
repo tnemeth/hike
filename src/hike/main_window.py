@@ -52,6 +52,22 @@ APPEND = "append"
 
 
 ##
+#  \brief Return the user's documents folder.
+#
+#       It follows the XDG user folders: "~/Documents" by default. When it
+#       does not exist, the home folder is returned instead.
+#
+# @return               Path of an existing folder
+#
+def documents_dir():
+    location = QtCore.QStandardPaths.StandardLocation.DocumentsLocation
+    path = QtCore.QStandardPaths.writableLocation(location)
+    if path and Path(path).is_dir():
+        return Path(path)
+    return Path.home()
+
+
+##
 #  \brief Main window: menus, toolbar, map view and status bar.
 #
 #       It ties the map, the image underlay and the track editor together.
@@ -864,9 +880,9 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Ask for a GPX file and export the track there.
     #
     #       The proposed file is named after the last imported GPX file, or
-    #       after the project, beside its folder, or "track.gpx" in the home
-    #       folder. The "Include waypoints" choice is remembered for the next
-    #       export.
+    #       after the project, or "track.gpx". It goes in the project folder,
+    #       or in the documents folder without a project. The "Include
+    #       waypoints" choice is remembered for the next export.
     #
     # @return              True when exported
     #
@@ -874,7 +890,7 @@ class MainWindow(QtWidgets.QMainWindow):
         name = self.project_dir.name if self.project_dir is not None else "track"
         if self._import_name:
             name = self._import_name
-        directory = self.project_dir.parent if self.project_dir is not None else Path.home()
+        directory = self.project_dir if self.project_dir is not None else documents_dir()
         choice = self.choose_gpx_file(directory / f"{name}.gpx", self._gpx_waypoints)
         if choice is None:
             return False

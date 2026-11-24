@@ -42,7 +42,9 @@ packages only: no virtual environment is needed.
 - **Projects**: a project folder holds the track, a copy of the image, its
   calibration, the start position and the cached map and elevation data,
   so that it can be opened again offline.
-- **GPX export** of the track, with the elevation of every point.
+- **GPX export** of the track, with the elevation of every point. The
+  file is proposed in the project folder, or in `~/Documents` without a
+  project.
 - **GPX import**: a track or route of a GPX file becomes the track, or is
   added after it. The track is simplified: the points kept become
   waypoints, and the segments between them keep the original geometry

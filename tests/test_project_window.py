@@ -317,6 +317,49 @@ def test_export_gpx(make_window, tmp_path, monkeypatch):
 
 
 ##
+#  \brief The GPX export proposes the documents folder, then the project folder.
+#
+# @param qtbot          pytest-qt helper
+# @param make_window    window factory
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_export_gpx_proposed_file(qtbot, make_window, tmp_path, monkeypatch):
+    window = make_window(elevation=True)
+    window.track.append((45.0, 5.0))
+    window.track.append((45.01, 5.02))
+    qtbot.waitUntil(lambda: window.profile_view.profile is not None, timeout=5000)
+    documents = tmp_path / "Documents"
+    monkeypatch.setattr(main_window, "documents_dir", lambda: documents)
+    proposed = []
+    monkeypatch.setattr(
+        window, "choose_gpx_file", lambda path, waypoints: proposed.append(path) or None
+    )
+    assert not window.export_gpx_dialog()
+    assert proposed[-1] == documents / "track.gpx"
+
+    folder = tmp_path / "walk"
+    assert window.save_project_to(folder)
+    window.export_gpx_dialog()
+    assert proposed[-1] == folder / "walk.gpx"
+
+
+##
+#  \brief The documents folder falls back on the home folder when missing.
+#
+# @param qapp           QApplication fixture from pytest-qt
+# @param tmp_path       pytest temporary directory
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_documents_dir(qapp, tmp_path, monkeypatch):
+    standard = main_window.QtCore.QStandardPaths
+    monkeypatch.setattr(standard, "writableLocation", lambda location: str(tmp_path))
+    assert main_window.documents_dir() == tmp_path
+    monkeypatch.setattr(standard, "writableLocation", lambda location: str(tmp_path / "none"))
+    assert main_window.documents_dir() == Path.home()
+
+
+##
 #  \brief Calibration points never become track waypoints nor reach the GPX file.
 #
 #       This holds even when the points are entered in "Draw track" mode.
