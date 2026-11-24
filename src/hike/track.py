@@ -6,7 +6,9 @@
 # A straight segment is a line between its waypoints. A routed segment
 # follows the map's paths; its route is computed in the background
 # (hike.router): the segment waits as a straight line ("pending") until
-# apply_route() gives its geometry, or marks it "failed".
+# apply_route() gives its geometry, or marks it "failed". An imported
+# segment keeps the geometry read from a GPX file; moving one of its
+# waypoints turns it into a routed segment.
 #
 # This module does not use Qt, so it can be tested without a display.
 
@@ -18,6 +20,8 @@ from hike import geo
 # Segment modes.
 STRAIGHT = "straight"
 ROUTED = "routed"
+IMPORTED = "imported"
+MODES = (STRAIGHT, ROUTED, IMPORTED)
 
 # Segment statuses. A straight segment is always OK.
 OK = "ok"
@@ -37,7 +41,7 @@ EARTH_RADIUS = 6371008.8
 class Segment:
     ## Points from the start waypoint to the end waypoint, as (lat, lon).
     geometry: tuple
-    ## Segment mode: STRAIGHT or ROUTED.
+    ## Segment mode: STRAIGHT, ROUTED or IMPORTED.
     mode: str = STRAIGHT
     ## Route status: OK, PENDING (waiting for its route) or FAILED (no
     #  route found, shown as a straight line).
@@ -119,6 +123,39 @@ def _project(p, a, b):
         t = min(1.0, max(0.0, t))
     q = (a[0] + t * dx, a[1] + t * dy)
     return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, q
+
+
+##
+#  \brief Cut a geometry at the point closest to a position.
+#
+#       The comparison is made in world coordinates. The cut point is added
+#       to both halves, so each one still runs from waypoint to waypoint.
+#
+# @param geometry       sequence of (lat, lon), at least two points
+# @param point          position (lat, lon)
+# @return               (first half, cut point, second half); the halves
+#                       are tuples of (lat, lon)
+#
+def _split(geometry, point):
+    p = geo.latlon_to_world(*point)
+    world = [geo.latlon_to_world(*q) for q in geometry]
+    best, best_d2, best_q = 0, None, world[0]
+    for index, (a, b) in enumerate(zip(world, world[1:], strict=False)):
+        d2, q = _project(p, a, b)
+        if best_d2 is None or d2 < best_d2:
+            best, best_d2, best_q = index, d2, q
+    cut = _as_point(geo.world_to_latlon(*best_q))
+    first = tuple(geometry[: best + 1])
+    second = tuple(geometry[best + 1 :])
+    if first[-1] != cut:
+        first += (cut,)
+    if second[0] != cut:
+        second = (cut,) + second
+    if len(first) < 2:
+        first = (cut, cut)
+    if len(second) < 2:
+        second = (cut, cut)
+    return first, cut, second
 
 
 ##
@@ -232,7 +269,7 @@ class Track:
     #  \brief Replace the whole track (project loading).
     #
     #       Segments that do not match the waypoints are rebuilt as straight
-    #       lines.
+    #       lines. A segment of unknown mode becomes a straight line.
     #
     # @param points         waypoints, list of (lat, lon)
     # @param segments       list of (mode, geometry) or (mode, geometry,
@@ -244,6 +281,8 @@ class Track:
         built = []
         for mode, geometry, *status in segments:
             geometry = tuple(_as_point(point) for point in geometry)
+            if mode not in MODES and geometry:
+                mode, geometry, status = STRAIGHT, (geometry[0], geometry[-1]), [OK]
             built.append(Segment(geometry, mode, status[0] if status else OK))
         expected = max(0, len(points) - 1)
         if len(built) != expected or any(
@@ -282,6 +321,8 @@ class Track:
     #
     #       Both new segments take the current default mode, so a waypoint
     #       inserted with "Follow paths" off forces the track through it.
+    #       An imported segment is cut instead: the waypoint goes to the
+    #       closest point of its geometry, and both halves stay imported.
     #
     # @param index          index of the new waypoint, [1, len(track) - 1]
     # @param point          (lat, lon), degrees
@@ -290,8 +331,14 @@ class Track:
         if not 1 <= index < len(self._points):
             raise IndexError(f"cannot insert a waypoint at index {index}")
         point = _as_point(point)
-        before = self._make_segment(self._points[index - 1], point, self.default_mode)
-        after = self._make_segment(point, self._points[index], self.default_mode)
+        segment = self._segments[index - 1]
+        if segment.mode == IMPORTED:
+            first, point, second = _split(segment.geometry, point)
+            before = Segment(first, IMPORTED, OK)
+            after = Segment(second, IMPORTED, OK)
+        else:
+            before = self._make_segment(self._points[index - 1], point, self.default_mode)
+            after = self._make_segment(point, self._points[index], self.default_mode)
         self._segments[index - 1 : index] = [before, after]
         self._points.insert(index, point)
         self._notify()
@@ -300,7 +347,8 @@ class Track:
     #  \brief Move a waypoint; its segments are recomputed.
     #
     #       The segments before and after the waypoint are rebuilt with the
-    #       current default mode. A bad index raises IndexError.
+    #       current default mode; imported ones become routed. A bad index
+    #       raises IndexError.
     #
     # @param index          waypoint index, [0, len(track) - 1]
     # @param point          new position (lat, lon), degrees
@@ -317,7 +365,8 @@ class Track:
     ##
     #  \brief Delete a waypoint; its two segments are merged.
     #
-    #       The merged segment takes the current default mode. At either end of
+    #       The merged segment takes the current default mode; two imported
+    #       segments are joined end to end and stay imported. At either end of
     #       the track, the single adjacent segment is simply dropped.
     #
     # @param index          waypoint index, [0, len(track) - 1]
@@ -330,9 +379,13 @@ class Track:
         elif index > len(self._segments) - 1:
             del self._segments[-1]
         else:
-            merged = self._make_segment(
-                self._points[index - 1], self._points[index], self.default_mode
-            )
+            first, second = self._segments[index - 1 : index + 1]
+            if first.mode == IMPORTED and second.mode == IMPORTED:
+                merged = Segment(first.geometry + second.geometry[1:], IMPORTED, OK)
+            else:
+                merged = self._make_segment(
+                    self._points[index - 1], self._points[index], self.default_mode
+                )
             self._segments[index - 1 : index + 1] = [merged]
         self._notify()
 
@@ -345,6 +398,31 @@ class Track:
     def clear(self):
         self._points = []
         self._segments = []
+        self._notify()
+
+    ##
+    #  \brief Add a whole track at the end (GPX import).
+    #
+    #       The added segments are checked as in load(). The last waypoint
+    #       and the first added one are joined by a segment of the given
+    #       mode. Listeners are notified once.
+    #
+    # @param points         waypoints to add, list of (lat, lon)
+    # @param segments       their segments, as for load()
+    # @param join_mode      mode of the joining segment: STRAIGHT or ROUTED
+    #
+    def extend(self, points, segments, join_mode):
+        if not self._points:
+            self.load(points, segments)
+            return
+        added = Track()
+        added.load(points, segments)
+        if not added._points:
+            return
+        join = self._make_segment(self._points[-1], added._points[0], join_mode)
+        self._points.extend(added._points)
+        self._segments.append(join)
+        self._segments.extend(added._segments)
         self._notify()
 
     # --------------------------------------------------------------- routing
@@ -503,13 +581,15 @@ class Track:
     #  \brief Recompute one segment from its waypoints.
     #
     #       The segment takes the current default mode, so a routed one becomes
-    #       pending again. Listeners are not notified here.
+    #       pending again. An imported segment becomes routed: its geometry
+    #       no longer reaches the waypoint. Listeners are not notified here.
     #
     # @param index          segment index, [0, len(segments) - 1]
     #
     def _rebuild(self, index):
+        mode = ROUTED if self._segments[index].mode == IMPORTED else self.default_mode
         self._segments[index] = self._make_segment(
-            self._points[index], self._points[index + 1], self.default_mode
+            self._points[index], self._points[index + 1], mode
         )
 
     ##

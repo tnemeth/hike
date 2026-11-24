@@ -5,6 +5,7 @@ import pytest
 from hike import geo
 from hike.track import (
     FAILED,
+    IMPORTED,
     OK,
     PENDING,
     ROUTED,
@@ -302,3 +303,96 @@ def test_set_mode():
     assert track.segments()[1] == Segment((B, C))
     with pytest.raises(IndexError):
         track.set_mode(2, ROUTED)
+
+
+##
+#  \brief Build a track of two imported segments, A → B → C, with bends.
+#
+# @return               Track
+#
+def imported_track():
+    track = Track()
+    track.load(
+        [A, B, C],
+        [
+            (IMPORTED, (A, (45.0, 5.05), B)),
+            (IMPORTED, (B, (45.05, 5.1), C)),
+        ],
+    )
+    return track
+
+
+##
+#  \brief Imported segments never wait for a route.
+#
+def test_imported_segments_are_not_routed():
+    track = imported_track()
+    assert [segment.status for segment in track.segments()] == [OK, OK]
+    assert track.pending_routes() == []
+
+
+##
+#  \brief Moving a waypoint turns its imported segments into routed ones.
+#
+#       The other segments keep their geometry.
+#
+def test_move_routes_imported_neighbours():
+    track = imported_track()
+    track.append(D)
+    track.move(2, (45.1, 5.11))
+    first, second, third = track.segments()
+    assert first.mode == IMPORTED and len(first.geometry) == 3
+    assert second == Segment((B, (45.1, 5.11)), ROUTED, PENDING)
+    assert third.mode == STRAIGHT
+
+
+##
+#  \brief Inserting into an imported segment cuts its geometry, both halves imported.
+#
+def test_insert_cuts_imported_segment():
+    track = imported_track()
+    track.insert(1, (45.0001, 5.03))
+    first, second, _third = track.segments()
+    cut = track.points()[1]
+    assert cut == pytest.approx((45.0, 5.03), abs=1e-6)
+    assert first.mode == IMPORTED and second.mode == IMPORTED
+    assert first.geometry == (A, cut)
+    assert second.geometry == (cut, (45.0, 5.05), B)
+
+
+##
+#  \brief Removing a waypoint between two imported segments joins their geometries.
+#
+def test_remove_joins_imported_segments():
+    track = imported_track()
+    track.remove(1)
+    assert track.segments() == [
+        Segment((A, (45.0, 5.05), B, (45.05, 5.1), C), IMPORTED, OK)
+    ]
+    mixed = imported_track()
+    mixed.set_mode(1, STRAIGHT)
+    mixed.remove(1)
+    assert mixed.segments() == [Segment((A, C))]
+
+
+##
+#  \brief extend() adds a track after the last waypoint, with a joining segment.
+#
+def test_extend():
+    track = make_track(A, B)
+    track.extend([C, D], [(IMPORTED, (C, (45.1, 5.05), D))], ROUTED)
+    assert track.points() == [A, B, C, D]
+    assert [segment.mode for segment in track.segments()] == [STRAIGHT, ROUTED, IMPORTED]
+    assert track.segments()[1].status == PENDING
+    empty = Track()
+    empty.extend([C, D], [(IMPORTED, (C, D))], ROUTED)
+    assert empty.points() == [C, D]
+
+
+##
+#  \brief A segment of unknown mode is loaded as a straight line.
+#
+def test_unknown_mode_loads_straight():
+    track = Track()
+    track.load([A, B], [("teleport", (A, C, B))])
+    assert track.segments() == [Segment((A, B))]

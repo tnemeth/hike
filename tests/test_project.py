@@ -212,3 +212,20 @@ def test_copy_cache(tmp_path):
     project.copy_cache(source, target)
     assert (target / "3" / "4" / "5.png").read_bytes() == b"tile"
     assert (source / "3" / "4" / "5.png").exists()
+
+
+##
+#  \brief An imported segment keeps its mode and its whole geometry.
+#
+# @param tmp_path       pytest temporary directory
+#
+def test_imported_segment_round_trip(tmp_path):
+    geometry = ((45.0, 5.0), (45.01, 5.02), (45.03, 5.01), (45.1, 5.1))
+    data = project.ProjectData(
+        start=None,
+        image=None,
+        waypoints=[(45.0, 5.0), (45.1, 5.1)],
+        segments=[("imported", geometry, "ok")],
+    )
+    project.write_project(tmp_path, data)
+    assert project.read_project(tmp_path).segments == [("imported", geometry, "ok")]

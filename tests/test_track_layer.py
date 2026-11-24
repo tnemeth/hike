@@ -8,10 +8,11 @@ pytest.importorskip("pytestqt")
 from hike import geo  # noqa: E402
 from hike.main_window import MainWindow  # noqa: E402
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoStack  # noqa: E402
-from hike.track import ROUTED, STRAIGHT, Track  # noqa: E402
+from hike.track import IMPORTED, ROUTED, STRAIGHT, Track  # noqa: E402
 from hike.track_layer import (  # noqa: E402
     END_COLOR,
     FAILED_COLOR,
+    IMPORTED_COLOR,
     LINE_COLOR,
     PENDING_COLOR,
     START_COLOR,
@@ -202,6 +203,21 @@ def test_segment_styles(qapp):
     pen = layer.line_items()[0].pen()
     assert pen.style() == Qt.PenStyle.DashLine
     assert pen.color() == QtGui.QColor(FAILED_COLOR)
+
+
+##
+#  \brief Imported segments are drawn solid blue.
+#
+# @param qapp           QApplication fixture from pytest-qt
+#
+def test_imported_segment_style(qapp):
+    scene = QtWidgets.QGraphicsScene()
+    track = Track()
+    layer = TrackLayer(track, scene)
+    track.load([(45.0, 5.0), (45.1, 5.1)], [(IMPORTED, ((45.0, 5.0), (45.0, 5.1), (45.1, 5.1)))])
+    pen = layer.line_items()[0].pen()
+    assert pen.style() == Qt.PenStyle.SolidLine
+    assert pen.color() == QtGui.QColor(IMPORTED_COLOR)
 
 
 ##

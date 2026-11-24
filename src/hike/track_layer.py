@@ -5,7 +5,7 @@
 
 from hike import geo
 from hike.qt import QtCore, QtGui, QtWidgets, QUndoCommand
-from hike.track import FAILED, PENDING, ROUTED, STRAIGHT
+from hike.track import FAILED, IMPORTED, PENDING, ROUTED, STRAIGHT
 
 Qt = QtCore.Qt
 
@@ -18,6 +18,8 @@ LINE_WIDTH = 3
 # Segment waiting for its route: dotted grey. No route found: dashed red.
 PENDING_COLOR = "#7f7f7f"
 FAILED_COLOR = "#d62728"
+# Segment imported from a GPX file: solid blue.
+IMPORTED_COLOR = "#3182bd"
 # Waypoint disc radius, screen pixels.
 POINT_RADIUS = 5
 START_COLOR = "#2ca02c"
@@ -164,7 +166,7 @@ class TrackLayer(QtCore.QObject):
             for x, y in world[1:]:
                 path.lineTo(x, y)
             item = QtWidgets.QGraphicsPathItem(path)
-            item.setPen(_segment_pen(segment.status))
+            item.setPen(_segment_pen(segment))
             item.setZValue(Z_TRACK_LINE)
             self._add(item)
 
@@ -197,12 +199,16 @@ class TrackLayer(QtCore.QObject):
 #       The pen is cosmetic, so its width stays in screen pixels at any zoom,
 #       with round caps and joins.
 #
-# @param status         segment status (hike.track OK, PENDING or FAILED)
-# @return               QPen: solid orange, dotted grey while pending,
-#                       dashed red after a routing failure
+# @param segment        hike.track.Segment
+# @return               QPen: solid orange, solid blue when imported,
+#                       dotted grey while pending, dashed red after a
+#                       routing failure
 #
-def _segment_pen(status):
+def _segment_pen(segment):
+    status = segment.status
     color = {PENDING: PENDING_COLOR, FAILED: FAILED_COLOR}.get(status, LINE_COLOR)
+    if segment.mode == IMPORTED and status not in (PENDING, FAILED):
+        color = IMPORTED_COLOR
     pen = QtGui.QPen(QtGui.QColor(color))
     pen.setWidth(LINE_WIDTH)
     pen.setCosmetic(True)
@@ -520,7 +526,8 @@ class TrackEditor(QtCore.QObject):
     ##
     #  \brief Ask the mode of a segment with a menu at the mouse cursor.
     #
-    #       The menu is modal and has the current mode checked.
+    #       The menu is modal and has the current mode checked. An imported
+    #       segment has no entry checked: it comes back only through Undo.
     #
     # @param current        current mode of the segment
     # @return               chosen mode (STRAIGHT or ROUTED), or None when
