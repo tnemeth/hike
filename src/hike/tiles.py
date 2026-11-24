@@ -93,16 +93,30 @@ class TileCache:
 
 
 ##
+#  \brief Carrier of the job results, from the workers to the GUI thread.
+#
+#       It has no parent, and the loader and its jobs keep it alive. When the
+#       loader is deleted while a job still runs (window closed during a
+#       download), the job still emits on a living object; Qt has dropped the
+#       connection to the deleted loader, so the result is simply lost.
+#
+class _JobReporter(QtCore.QObject):
+    ## Emitted with (key, data or None, error) when a job ends.
+    done = Signal(object, object, str)
+
+
+##
 #  \brief Background job downloading one tile.
 #
 #       It runs in the TileLoader thread pool and reports back through the
-#       loader's internal signal, so the result is handled in the GUI thread.
+#       loader's reporter, so the result is handled in the GUI thread.
 #
 class _TileJob(QtCore.QRunnable):
     ##
     #  \brief Prepare the job.
     #
-    #       Only stores the loader and the key; the download starts in run().
+    #       Only stores the loader, its reporter and the key; the download
+    #       starts in run().
     #
     # @param loader         TileLoader owning the job
     # @param key            (zoom, x, y) of the tile
@@ -110,6 +124,7 @@ class _TileJob(QtCore.QRunnable):
     def __init__(self, loader, key):
         super().__init__()
         self._loader = loader
+        self._reporter = loader._reporter
         self._key = key
 
     ##
@@ -121,15 +136,16 @@ class _TileJob(QtCore.QRunnable):
     def run(self):
         loader = self._loader
         if not loader._still_wanted(self._key):
-            loader._job_done.emit(self._key, None, "")
+            self._reporter.done.emit(self._key, None, "")
             return
         cache = loader._current_cache()
         try:
             data = loader._fetch(*self._key)
             cache.put(*self._key, data)
-            loader._job_done.emit(self._key, data, "")
         except Exception as error:  # noqa: BLE001 - reported to the GUI
-            loader._job_done.emit(self._key, None, str(error) or type(error).__name__)
+            self._reporter.done.emit(self._key, None, str(error) or type(error).__name__)
+            return
+        self._reporter.done.emit(self._key, data, "")
 
 
 ##
@@ -145,8 +161,6 @@ class TileLoader(QtCore.QObject):
     tile_ready = Signal(int, int, int, bytes)
     ## Emitted with (zoom, x, y, message) when a download failed.
     tile_failed = Signal(int, int, int, str)
-    # Internal: worker thread → GUI thread, (key, data or None, error).
-    _job_done = Signal(object, object, str)
 
     ##
     #  \brief Create a loader.
@@ -170,7 +184,8 @@ class TileLoader(QtCore.QObject):
         self._wanted = set()
         self._pending = set()
         self._failed = set()
-        self._job_done.connect(self._on_job_done)
+        self._reporter = _JobReporter()
+        self._reporter.done.connect(self._on_job_done)
 
     ##
     #  \brief Return a tile from the cache without downloading it.

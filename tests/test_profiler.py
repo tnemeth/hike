@@ -234,6 +234,8 @@ def test_set_cache_retries_failed_tiles(qtbot, terrarium_tile, tmp_path):
     try:
         controller = ProfileController(make_track(START, END), loader)
         wait_state(qtbot, controller, FAILED)
+        # The profile fails with the first failed tile; let the others fail too.
+        qtbot.waitUntil(lambda: loader.pending_count() == 0, timeout=5000)
         server.fail = False
         controller.set_cache(TileCache(tmp_path / "second"))
         wait_state(qtbot, controller, READY)
