@@ -657,3 +657,54 @@ def test_mark_dialog(qapp):
     assert MarkDialog("POI").mark() == Mark("", "other")
     assert kind_label("water") == "Drinking water"
     assert kind_label("volcano") == "Other"
+
+
+##
+#  \brief "Add POI" places a point of interest at the next map click.
+#
+#       It works outside the "Draw track" mode too. The action unchecks
+#       itself; a cancelled dialog adds nothing; Escape stops waiting. A
+#       click on a waypoint places the point there instead of selecting it.
+#
+# @param drawn          window with three waypoints
+# @param monkeypatch    pytest monkeypatch fixture
+#
+def test_add_poi(drawn, monkeypatch):
+    window, positions = drawn
+    view = window.map_view
+    editor = window.track_editor
+    spring = Mark("Source", "water")
+    asked = []
+    monkeypatch.setattr(editor, "edit_mark", lambda kind, mark: asked.append(kind) or spring)
+
+    window.add_poi_action.trigger()
+    assert window.add_poi_action.isChecked()
+    assert window._on_map_hovered(*to_world(view, positions[1])) == Qt.CursorShape.CrossCursor
+    click(view, positions[1])
+    assert asked == [POI]
+    assert not window.add_poi_action.isChecked()
+    assert len(window.track) == 3
+    assert [poi.mark for poi in window.track.pois()] == [spring]
+    assert geo.latlon_to_world(*window.track.pois()[0].point) == pytest.approx(
+        to_world(view, positions[1])
+    )
+    assert window.undo_stack.undoText() == "Add POI"
+    assert editor.selection == (POI, 0)
+
+    window.draw_action.setChecked(False)
+    window.add_poi_action.trigger()
+    click(view, QtCore.QPoint(1000, 100))
+    assert len(window.track.pois()) == 2
+    assert editor.selection is None
+
+    monkeypatch.setattr(editor, "edit_mark", lambda kind, mark: None)
+    window.add_poi_action.trigger()
+    click(view, QtCore.QPoint(1000, 200))
+    assert len(window.track.pois()) == 2
+    assert not window.add_poi_action.isChecked()
+
+    window.add_poi_action.trigger()
+    window.cancel_pair_action.trigger()
+    assert not window.add_poi_action.isChecked()
+    window.undo_action.trigger()
+    assert len(window.track.pois()) == 1

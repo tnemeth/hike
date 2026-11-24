@@ -28,7 +28,7 @@ from hike.router import RouteController, Router
 from hike.routing import OverpassCache
 from hike.tiles import TileCache, TileLoader
 from hike.track import FAILED, ROUTED, STRAIGHT, Track, format_length
-from hike.track_layer import TrackCommand, TrackEditor, TrackLayer
+from hike.track_layer import POI, TrackCommand, TrackEditor, TrackLayer
 from hike.underlay import UnderlayImage
 
 # Zoom level used when a search result has no bounding box.
@@ -199,8 +199,9 @@ class MainWindow(QtWidgets.QMainWindow):
     #
     #       Each action gets its shortcut and is connected to its handler.
     #       "Follow paths" starts checked, and "Close project" starts disabled.
-    #       Escape cancels a calibration pair entry, or else drops the
-    #       selected point; Delete deletes that point.
+    #       Escape cancels a calibration pair entry, or else the placing of a
+    #       point of interest, or else drops the selected point; Delete
+    #       deletes that point.
     #
     def _create_actions(self):
         self.quit_action = QAction(self.tr("&Quit"), self)
@@ -279,6 +280,14 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         self.draw_action.toggled.connect(self._set_draw_mode)
 
+        self.add_poi_action = QAction(self.tr("Add &POI"), self)
+        self.add_poi_action.setCheckable(True)
+        self.add_poi_action.setShortcut(QtGui.QKeySequence("P"))
+        self.add_poi_action.setToolTip(
+            self.tr("Add a point of interest off the track: click its place on the map")
+        )
+        self.add_poi_action.toggled.connect(self._set_poi_mode)
+
         self.follow_paths_action = QAction(self.tr("&Follow paths"), self)
         self.follow_paths_action.setCheckable(True)
         self.follow_paths_action.setShortcut(QtGui.QKeySequence("R"))
@@ -332,6 +341,7 @@ class MainWindow(QtWidgets.QMainWindow):
         edit_menu.addAction(self.redo_action)
         edit_menu.addSeparator()
         edit_menu.addAction(self.draw_action)
+        edit_menu.addAction(self.add_poi_action)
         edit_menu.addAction(self.follow_paths_action)
         edit_menu.addAction(self.retry_routes_action)
         edit_menu.addAction(self.delete_point_action)
@@ -373,6 +383,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.main_toolbar.addAction(self.zoom_out_action)
         self.main_toolbar.addSeparator()
         self.main_toolbar.addAction(self.draw_action)
+        self.main_toolbar.addAction(self.add_poi_action)
         self.main_toolbar.addAction(self.follow_paths_action)
         self.main_toolbar.addAction(self.undo_action)
         self.main_toolbar.addAction(self.redo_action)
@@ -1304,29 +1315,34 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Route a map click: calibration pair entry first, then track.
     #
-    #       The track editor gets the click only when the underlay does not
-    #       use it.
+    #       When the underlay does not use the click, it places the point of
+    #       interest awaited by "Add POI", or else goes to the track editor.
     #
     # @param x             world abscissa of the click
     # @param y              world ordinate of the click
     #
     def _on_map_clicked(self, x, y):
-        if not self.underlay.handle_click(x, y):
+        if self.underlay.handle_click(x, y):
+            return
+        if self.add_poi_action.isChecked():
+            self.place_poi(x, y)
+        else:
             self.track_editor.click(x, y)
 
     ##
     #  \brief Route a press on the map to the track editor or the image editor.
     #
-    #       During a calibration pair entry, no gesture starts. Otherwise the
-    #       track editor is asked first, then the image editor, which moves
-    #       the merged image in "advanced" mode.
+    #       During a calibration pair entry, or while "Add POI" waits for its
+    #       place, no gesture starts. Otherwise the track editor is asked
+    #       first, then the image editor, which moves the merged image in
+    #       "advanced" mode.
     #
     # @param x             world abscissa of the press
     # @param y              world ordinate of the press
     # @return               gesture, or None to pan the map
     #
     def _on_map_pressed(self, x, y):
-        if self.underlay.is_picking():
+        if self.underlay.is_picking() or self.add_poi_action.isChecked():
             return None
         return self.track_editor.press(x, y) or self.image_editor.press(x, y)
 
@@ -1334,8 +1350,9 @@ class MainWindow(QtWidgets.QMainWindow):
     #  \brief Return the cursor to show over the map.
     #
     #       A cross shows while a pair waits for its map point. During another
-    #       pair step the default cursor is kept. Otherwise the image editor
-    #       is asked first, then the track editor.
+    #       pair step the default cursor is kept. A cross also shows while
+    #       "Add POI" waits for its place. Otherwise the image editor is
+    #       asked first, then the track editor.
     #
     # @param x             world abscissa of the cursor
     # @param y              world ordinate of the cursor
@@ -1346,6 +1363,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return QtCore.Qt.CursorShape.CrossCursor
         if self.underlay.is_picking():
             return None
+        if self.add_poi_action.isChecked():
+            return QtCore.Qt.CursorShape.CrossCursor
         cursor = self.image_editor.hover(x, y)
         if cursor is None:
             cursor = self.track_editor.hover(x, y)
@@ -1354,14 +1373,52 @@ class MainWindow(QtWidgets.QMainWindow):
     ##
     #  \brief Cancel what is under way (Escape).
     #
-    #       A calibration pair entry is cancelled first; otherwise the
-    #       selected point is dropped.
+    #       A calibration pair entry is cancelled first, then the placing of
+    #       a point of interest; otherwise the selected point is dropped.
     #
     def cancel(self):
         if self.underlay.is_picking():
             self.underlay.cancel_pair()
+        elif self.add_poi_action.isChecked():
+            self.add_poi_action.setChecked(False)
         else:
             self.track_editor.clear_selection()
+
+    ##
+    #  \brief Place a point of interest where the map was clicked.
+    #
+    #       The "Add POI" action is unchecked, then the name and kind are
+    #       asked. The point is added as one undoable step, and selected in
+    #       "Draw track" mode. Cancelling the dialog adds nothing.
+    #
+    # @param x             world abscissa of the click
+    # @param y              world ordinate of the click
+    # @return               True when a point of interest was added
+    #
+    def place_poi(self, x, y):
+        self.add_poi_action.setChecked(False)
+        mark = self.track_editor.edit_mark(POI, None)
+        if mark is None:
+            return False
+        before = self.track.snapshot()
+        index = self.track.add_poi(geo.world_to_latlon(x, y), mark)
+        self.track_editor.push(self.tr("Add POI"), before)
+        if self.track_editor.is_enabled():
+            self.track_editor.select(POI, index)
+        return True
+
+    ##
+    #  \brief Wait, or stop waiting, for the place of a point of interest.
+    #
+    #       The status bar tells what to do while waiting.
+    #
+    # @param enabled       True when "Add POI" is checked
+    #
+    def _set_poi_mode(self, enabled):
+        if enabled:
+            self.hint_label.setText(self.tr("Click the place of the point of interest."))
+        else:
+            self._show_draw_hint(self.draw_action.isChecked())
 
     ##
     #  \brief Follow the selection of the track editor.
