@@ -242,6 +242,30 @@ def test_visible_tiles_are_loaded(qtbot, view, tile_loader):
 
 
 ##
+#  \brief Missing tiles are requested from the view centre outwards.
+#
+# @param view           map view under test
+# @param tile_loader    loader using the fake server
+# @param monkeypatch    pytest helper, records the requests
+#
+def test_tiles_requested_from_centre(view, tile_loader, monkeypatch):
+    requested = []
+    monkeypatch.setattr(tile_loader, "request", lambda *key: requested.append(key))
+    view.set_center(45.0, 5.0, 12)
+    centre = view.center_world()
+    scale = geo.zoom_scale(12) / geo.TILE_SIZE
+
+    def distance(key):
+        left, top, size = geo.tile_world_rect(*key)
+        return (left + size / 2 - centre.x()) ** 2 + (top + size / 2 - centre.y()) ** 2
+
+    assert len(requested) > 4
+    assert requested[0] == (12, int(centre.x() * scale), int(centre.y() * scale))
+    distances = [distance(key) for key in requested]
+    assert distances == sorted(distances)
+
+
+##
 #  \brief Cached tiles are shown at once, without downloading.
 #
 # @param qtbot          pytest-qt helper

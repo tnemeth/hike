@@ -558,12 +558,15 @@ class MapView(QtWidgets.QGraphicsView):
     #  \brief Show cached tiles, request missing ones, drop distant ones.
     #
     #       Tiles of the previous zoom level stay underneath until the new
-    #       ones arrive, so the map never goes blank while zooming.
+    #       ones arrive, so the map never goes blank while zooming. Missing
+    #       tiles are requested from the view centre outwards, so the centre
+    #       shows first.
     #
     def _update_tiles(self):
         zoom = self._zoom
         x0, y0, x1, y1 = geo.tile_range(*self._visible_world_rect(), zoom)
         wanted = [(zoom, x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+        wanted.sort(key=self._distance_to_center)
         self._loader.set_wanted(wanted)
 
         for key in wanted:
@@ -591,6 +594,20 @@ class MapView(QtWidgets.QGraphicsView):
             if far:
                 self.scene().removeItem(item)
                 del self._tiles[key]
+
+    ##
+    #  \brief Return the squared distance from a tile to the view centre.
+    #
+    #       Measured from the tile centre, in world units; only used to sort.
+    #
+    # @param key            (zoom, x, y)
+    # @return               squared distance, world units²
+    #
+    def _distance_to_center(self, key):
+        left, top, size = geo.tile_world_rect(*key)
+        dx = left + size / 2.0 - self._center.x()
+        dy = top + size / 2.0 - self._center.y()
+        return dx * dx + dy * dy
 
     ##
     #  \brief Add a tile image to the scene.
