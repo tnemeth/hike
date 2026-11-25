@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from hike.tiles import TileCache, TileLoader
+from hike.tiles import MAX_CONNECTIONS, TileCache, TileLoader
 
 pytest.importorskip("pytestqt")
 
@@ -59,6 +59,25 @@ def test_duplicate_request_is_ignored(qtbot, tile_loader, tile_server):
         assert tile_loader.request(1, 0, 0)
         assert not tile_loader.request(1, 0, 0)
     assert tile_server.calls == [(1, 0, 0)]
+
+
+##
+#  \brief The pool runs up to MAX_CONNECTIONS workers, kept alive when idle.
+#
+# @param tile_loader    loader using the fake server
+# @param tile_server    fake tile server
+# @param tmp_path       pytest temporary directory
+#
+def test_pool_size_and_idle_workers(tile_loader, tile_server, tmp_path):
+    assert MAX_CONNECTIONS == 6
+    assert tile_loader._pool.maxThreadCount() == MAX_CONNECTIONS
+    assert tile_loader._pool.expiryTimeout() < 0
+    small = TileLoader(TileCache(tmp_path), fetch=tile_server, max_workers=0)
+    big = TileLoader(TileCache(tmp_path), fetch=tile_server, max_workers=50)
+    assert small._pool.maxThreadCount() == 1
+    assert big._pool.maxThreadCount() == MAX_CONNECTIONS
+    small.shutdown()
+    big.shutdown()
 
 
 ##

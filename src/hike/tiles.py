@@ -1,7 +1,8 @@
 # Map tiles: disk cache and asynchronous download.
 #
-# Downloads run in a small thread pool (at most two connections, as the OSM
-# tile usage policy asks). Results come back to the GUI thread as signals.
+# Downloads run in a small thread pool, as many as a web browser opens on
+# one server. Only the tiles of the current view are requested, as the OSM
+# tile usage policy asks. Results come back to the GUI thread as signals.
 # The loader keeps its own queue: the newest requests are downloaded first,
 # in the order they were made.
 
@@ -13,7 +14,7 @@ from hike.net import http_get
 from hike.qt import QtCore, Signal
 
 OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-MAX_CONNECTIONS = 2
+MAX_CONNECTIONS = 6
 
 
 ##
@@ -161,7 +162,9 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Create a loader.
     #
-    #       The worker count is clamped to [1, MAX_CONNECTIONS]. A lock guards
+    #       The worker count is clamped to [1, MAX_CONNECTIONS]. Idle workers
+    #       never expire: each keeps its HTTP session, so its connection stays
+    #       open between two views. A lock guards
     #       the queue and the wanted, pending and failed tile sets shared with
     #       the workers.
     #
@@ -177,6 +180,7 @@ class TileLoader(QtCore.QObject):
         self._fetch = fetch or fetch_osm_tile
         self._pool = QtCore.QThreadPool(self)
         self._pool.setMaxThreadCount(max(1, min(MAX_CONNECTIONS, max_workers)))
+        self._pool.setExpiryTimeout(-1)
         self._lock = threading.Lock()
         self._wanted = set()
         self._pending = set()
