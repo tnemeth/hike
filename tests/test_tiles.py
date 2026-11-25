@@ -1,5 +1,7 @@
 # Tile cache and asynchronous loader tests (no network).
 
+import threading
+
 import pytest
 
 from hike.tiles import TileCache, TileLoader
@@ -78,20 +80,121 @@ def test_failure_is_reported_once(qtbot, tile_server, tmp_path):
 
 
 ##
+#  \brief Fake server holding its first download until released.
+#
+#       With a single worker, the first tile blocks the loader while the
+#       test fills the queue; the calls then show the download order.
+#
+class BlockingServer:
+    ##
+    #  \brief Create the server.
+    #
+    # @param data           PNG data returned for every tile
+    #
+    def __init__(self, data):
+        self.data = data
+        self.calls = []
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    ##
+    #  \brief Serve one tile (worker thread); the first one waits.
+    #
+    # @param zoom           zoom level
+    # @param x              tile column
+    # @param y              tile row
+    # @return               PNG data
+    #
+    def __call__(self, zoom, x, y):
+        self.calls.append((zoom, x, y))
+        if len(self.calls) == 1:
+            self.started.set()
+            self.release.wait(5)
+        return self.data
+
+
+##
+#  \brief Provide a one-worker loader whose first download blocks.
+#
+#       The first tile (1, 0, 0) is requested and running when the test
+#       starts.
+#
+# @param png_tile       PNG data
+# @param tmp_path       pytest temporary directory
+# @return               (TileLoader, BlockingServer), shut down after the test
+#
+@pytest.fixture
+def blocked_loader(png_tile, tmp_path):
+    server = BlockingServer(png_tile)
+    loader = TileLoader(TileCache(tmp_path), fetch=server, max_workers=1)
+    loader.set_wanted([(1, 0, 0)])
+    loader.request(1, 0, 0)
+    assert server.started.wait(5)
+    yield loader, server
+    server.release.set()
+    loader.shutdown()
+
+
+##
+#  \brief Release the blocked download and wait for the queue to empty.
+#
+# @param qtbot          pytest-qt helper
+# @param loader         TileLoader
+# @param server         BlockingServer
+#
+def release_and_wait(qtbot, loader, server):
+    server.release.set()
+    qtbot.waitUntil(lambda: loader.pending_count() == 0, timeout=5000)
+
+
+##
+#  \brief The newest wave goes first; a wave keeps its request order.
+#
+# @param qtbot          pytest-qt helper
+# @param blocked_loader loader blocked on its first tile, and its server
+#
+def test_newest_requests_go_first(qtbot, blocked_loader):
+    loader, server = blocked_loader
+    old = [(2, 0, 0), (2, 0, 1)]
+    new = [(2, 1, 1), (2, 1, 0)]
+    loader.set_wanted(old)
+    for key in old:
+        assert loader.request(*key)
+    loader.set_wanted(old + new)
+    for key in new:
+        assert loader.request(*key)
+    release_and_wait(qtbot, loader, server)
+    assert server.calls == [(1, 0, 0)] + new + old
+
+
+##
+#  \brief A queued tile requested again moves to the newest wave.
+#
+# @param qtbot          pytest-qt helper
+# @param blocked_loader loader blocked on its first tile, and its server
+#
+def test_request_again_moves_to_newest_wave(qtbot, blocked_loader):
+    loader, server = blocked_loader
+    loader.set_wanted([(2, 0, 0), (2, 0, 1)])
+    assert loader.request(2, 0, 0)
+    assert loader.request(2, 0, 1)
+    loader.set_wanted([(2, 0, 0), (2, 0, 1), (2, 1, 1)])
+    assert loader.request(2, 1, 1)
+    assert not loader.request(2, 0, 0)
+    release_and_wait(qtbot, loader, server)
+    assert server.calls == [(1, 0, 0), (2, 1, 1), (2, 0, 0), (2, 0, 1)]
+
+
+##
 #  \brief A queued tile that left the view is not downloaded.
 #
-# @param tile_server    fake server recording calls
-# @param tmp_path       pytest temporary directory
 # @param qtbot          pytest-qt helper
+# @param blocked_loader loader blocked on its first tile, and its server
 #
-def test_unwanted_tile_is_skipped(tile_server, tmp_path, qtbot):
-    loader = TileLoader(TileCache(tmp_path), fetch=tile_server, max_workers=1)
+def test_unwanted_tile_is_skipped(qtbot, blocked_loader):
+    loader, server = blocked_loader
+    assert loader.request(4, 0, 0)
     loader.set_wanted(())
-    # Bypass request() so the tile is queued without being marked wanted.
-    loader._pending.add((4, 0, 0))
-    from hike.tiles import _TileJob
-
-    loader._pool.start(_TileJob(loader, (4, 0, 0)))
-    qtbot.waitUntil(lambda: loader.pending_count() == 0, timeout=5000)
-    assert tile_server.calls == []
-    loader.shutdown()
+    release_and_wait(qtbot, loader, server)
+    assert server.calls == [(1, 0, 0)]
+    assert loader.cached(4, 0, 0) is None

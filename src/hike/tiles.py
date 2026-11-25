@@ -2,6 +2,8 @@
 #
 # Downloads run in a small thread pool (at most two connections, as the OSM
 # tile usage policy asks). Results come back to the GUI thread as signals.
+# The loader keeps its own queue: the newest requests are downloaded first,
+# in the order they were made.
 
 import threading
 from pathlib import Path
@@ -94,46 +96,49 @@ class TileCache:
 
 
 ##
-#  \brief Background job downloading one tile.
+#  \brief Background job downloading the best queued tile.
 #
 #       It runs in the TileLoader thread pool and reports back through the
-#       loader's reporter, so the result is handled in the GUI thread.
+#       loader's reporter, so the result is handled in the GUI thread. The
+#       loader starts one job per queued tile; the tile is chosen only when
+#       the job runs, so the newest requests go first.
 #
 class _TileJob(QtCore.QRunnable):
     ##
     #  \brief Prepare the job.
     #
-    #       Only stores the loader, its reporter and the key; the download
-    #       starts in run().
+    #       Only stores the loader and its reporter; the tile is taken from
+    #       the loader queue in run().
     #
     # @param loader         TileLoader owning the job
-    # @param key            (zoom, x, y) of the tile
     #
-    def __init__(self, loader, key):
+    def __init__(self, loader):
         super().__init__()
         self._loader = loader
         self._reporter = loader._reporter
-        self._key = key
 
     ##
-    #  \brief Download and cache the tile, then report to the loader.
+    #  \brief Download and cache the next tile, then report to the loader.
     #
     #       Tiles that left the view while queued are skipped, which avoids
     #       useless downloads when the user pans or zooms quickly.
     #
     def run(self):
         loader = self._loader
-        if not loader._still_wanted(self._key):
-            self._reporter.done.emit(self._key, None, "")
+        key, wanted = loader._take_next()
+        if key is None:
+            return
+        if not wanted:
+            self._reporter.done.emit(key, None, "")
             return
         cache = loader._current_cache()
         try:
-            data = loader._fetch(*self._key)
-            cache.put(*self._key, data)
+            data = loader._fetch(*key)
+            cache.put(*key, data)
         except Exception as error:  # noqa: BLE001 - reported to the GUI
-            self._reporter.done.emit(self._key, None, str(error) or type(error).__name__)
+            self._reporter.done.emit(key, None, str(error) or type(error).__name__)
             return
-        self._reporter.done.emit(self._key, data, "")
+        self._reporter.done.emit(key, data, "")
 
 
 ##
@@ -143,6 +148,9 @@ class _TileJob(QtCore.QRunnable):
 #       each download is reported once through tile_ready or tile_failed.
 #       A failed tile is not requested again during the session, to avoid
 #       hammering the server.
+#
+#       Each set_wanted() call opens a new wave of requests. Queued tiles of
+#       the newest wave are downloaded first, in request order.
 #
 class TileLoader(QtCore.QObject):
     ## Emitted with (zoom, x, y, data) when a tile has been downloaded.
@@ -154,7 +162,8 @@ class TileLoader(QtCore.QObject):
     #  \brief Create a loader.
     #
     #       The worker count is clamped to [1, MAX_CONNECTIONS]. A lock guards
-    #       the wanted, pending and failed tile sets shared with the workers.
+    #       the queue and the wanted, pending and failed tile sets shared with
+    #       the workers.
     #
     # @param cache          TileCache receiving downloaded tiles
     # @param fetch          callable (zoom, x, y) → bytes; None downloads
@@ -172,6 +181,10 @@ class TileLoader(QtCore.QObject):
         self._wanted = set()
         self._pending = set()
         self._failed = set()
+        # Queued tiles, not yet taken by a job: key → (-wave, order).
+        self._queue = {}
+        self._wave = 0
+        self._order = 0
         self._reporter = JobReporter()
         self._reporter.done.connect(self._on_job_done)
 
@@ -204,19 +217,23 @@ class TileLoader(QtCore.QObject):
     ##
     #  \brief Declare the tiles currently needed by the view.
     #
-    #       Queued downloads of tiles outside this set are skipped.
+    #       Queued downloads of tiles outside this set are skipped. The call
+    #       also opens a new wave: the requests that follow go before the
+    #       queued ones.
     #
     # @param keys           iterable of (zoom, x, y)
     #
     def set_wanted(self, keys):
         with self._lock:
             self._wanted = set(keys)
+            self._wave += 1
 
     ##
     #  \brief Queue the download of a tile, unless already pending or failed.
     #
     #       The tile is also added to the wanted set, so the job is not skipped
-    #       before the next set_wanted() call.
+    #       before the next set_wanted() call. A tile still queued moves to the
+    #       current wave, after the tiles already requested in it.
     #
     # @param zoom           zoom level
     # @param x              tile column
@@ -226,11 +243,18 @@ class TileLoader(QtCore.QObject):
     def request(self, zoom, x, y):
         key = (zoom, x, y)
         with self._lock:
-            if key in self._pending or key in self._failed:
+            if key in self._failed:
+                return False
+            if key in self._queue:
+                self._queue[key] = self._next_rank()
+                self._wanted.add(key)
+                return False
+            if key in self._pending:
                 return False
             self._pending.add(key)
             self._wanted.add(key)
-        self._pool.start(_TileJob(self, key))
+            self._queue[key] = self._next_rank()
+        self._pool.start(_TileJob(self))
         return True
 
     ##
@@ -271,16 +295,32 @@ class TileLoader(QtCore.QObject):
             return self.cache
 
     ##
-    #  \brief Tell whether a queued tile is still needed (worker thread).
+    #  \brief Return the queue rank of a new request (lock held).
     #
-    #       Checked under the lock against the latest set_wanted() call.
+    #       Ranks sort the newest wave first, then by request order.
     #
-    # @param key            (zoom, x, y)
-    # @return               True when the tile is still wanted
+    # @return               (-wave, order)
     #
-    def _still_wanted(self, key):
+    def _next_rank(self):
+        self._order += 1
+        return (-self._wave, self._order)
+
+    ##
+    #  \brief Take the best queued tile (worker thread).
+    #
+    #       Removes it from the queue under the lock and tells whether it is
+    #       still needed, against the latest set_wanted() call.
+    #
+    # @return               (key, wanted); (None, False) when the queue is
+    #                       empty
+    #
+    def _take_next(self):
         with self._lock:
-            return key in self._wanted
+            if not self._queue:
+                return None, False
+            key = min(self._queue, key=self._queue.get)
+            del self._queue[key]
+            return key, key in self._wanted
 
     ##
     #  \brief Handle the end of a job in the GUI thread.
