@@ -1,5 +1,11 @@
 # Hike
 
+[![CI](https://github.com/tnemeth/hike/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/tnemeth/hike/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tnemeth/hike?include_prereleases&label=release)](https://github.com/tnemeth/hike/releases)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
+*[Version française](README.fr.md)*
+
 Hike is a desktop application to prepare hikes. It shows an OpenStreetMap
 map, lets you draw a track on it, and exports the track as a GPX file for a
 GPS device or a phone.
@@ -7,10 +13,15 @@ GPS device or a phone.
 It is written in Python with PyQt6 (PyQt5 also works) and runs on Debian
 packages only: no virtual environment is needed.
 
+![Hike window: a track on the map, with named points and the elevation profile](doc/screenshots/track-en.png)
+
+<a href="doc/screenshots/scan-en.png"><img src="doc/screenshots/scan-en.png" width="49%" alt="A scanned map beside the map, with three calibration pairs"></a>
+
 
 ## Contents
 
 - [Features](#features)
+- [Installation](#installation)
 - [Requirements](#requirements)
 - [Running from the sources](#running-from-the-sources)
 - [Debian package](#debian-package)
@@ -69,6 +80,21 @@ packages only: no virtual environment is needed.
   theme, they show their text.
 
 
+## Installation
+
+On Debian testing, download the `.deb` file of the
+[latest release](https://github.com/tnemeth/hike/releases), then install it
+with its dependencies:
+
+```sh
+sudo apt install ./hike_*_all.deb
+```
+
+Then start Hike from the desktop menu, or with `hike`. See `man hike`.
+
+On another system, see [Running from the sources](#running-from-the-sources).
+
+
 ## Requirements
 
 Python 3.10 or later, and these Debian packages:
@@ -93,8 +119,14 @@ sudo apt install python3-pyqt6 qt6-svg-plugins python3-requests \
 ## Running from the sources
 
 ```sh
+git clone https://github.com/tnemeth/hike.git
+cd hike
 PYTHONPATH=src python3 -m hike
 ```
+
+The compiled translations are not in the repository. For the French
+interface, run `tools/docker.sh tr` first (see
+[Docker wrapper](#docker-wrapper)).
 
 Options:
 
@@ -137,8 +169,6 @@ tools/docker.sh deb
 sudo apt install ./dist/hike_*_all.deb
 ```
 
-Then start Hike from the desktop menu, or with `hike`. See `man hike`.
-
 
 ### Installed files
 
@@ -177,6 +207,9 @@ Functions and classes are documented with Doxygen comment blocks (`##`).
 Translations live in `src/hike/translations/`. Only the `.ts` sources are
 kept in git; `tools/docker.sh tr` updates them from the code and compiles
 the `.qm` files.
+
+`python3 tools/screenshots.py` makes the images of `doc/screenshots/`. It
+needs the compiled translations and the network, but no display.
 
 
 ## Docker wrapper
