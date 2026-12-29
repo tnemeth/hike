@@ -44,9 +44,9 @@ packages only: no virtual environment is needed.
   Elevations come from the Terrain Tiles of AWS Open Data.
 - **Scanned map image**: open a scanned or photographed map beside the map,
   calibrate it with pairs of points, then merge it above or below the map
-  with an adjustable opacity. Handles move, rotate and scale it; an advanced
-  mode retouches the image. Calibration points never go into the track or
-  the GPX file.
+  with an adjustable opacity. In "Advanced" mode, the merged image can be
+  dragged, scaled (Ctrl + wheel) and rotated (Shift + wheel). Calibration
+  points never go into the track or the GPX file.
 - **Projects**: a project folder holds the track, a copy of the image, its
   calibration, the start position and the cached map and elevation data,
   so that it can be opened again offline.
