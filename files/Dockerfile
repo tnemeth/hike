@@ -22,8 +22,9 @@ RUN apt-get update \
         qt6-wayland \
         qtwayland5 \
         libxcb-cursor0 \
-        # SVG support for the application icon
+        # SVG support for the application icon and the point symbols
         qt6-svg-plugins \
+        libqt5svg5 \
         fonts-dejavu-core \
         ca-certificates \
         # Tests and static analysis

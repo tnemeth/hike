@@ -100,13 +100,14 @@ Python 3.10 ou plus récent, et ces paquets Debian :
 | Paquet             | Rôle                                         |
 |--------------------|----------------------------------------------|
 | `python3-pyqt6`    | Interface (Qt 6)                             |
-| `qt6-svg-plugins`  | Icône de l'application                       |
+| `qt6-svg-plugins`  | Icône de l'application, symboles des points  |
 | `python3-requests` | Téléchargements (tuiles, recherche, chemins) |
 | `python3-networkx` | Suivi des chemins                            |
 | `python3-gpxpy`    | Export et import GPX                         |
 | `python3-numpy`    | Calage de l'image, altitudes                 |
 
-`python3-pyqt5` peut remplacer ou compléter `python3-pyqt6`.
+`python3-pyqt5` peut remplacer ou compléter `python3-pyqt6`. Il lui faut
+`libqt5svg5` pour afficher l'icône et les symboles des points.
 
 ```sh
 sudo apt install python3-pyqt6 qt6-svg-plugins python3-requests \
