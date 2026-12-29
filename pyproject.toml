@@ -16,6 +16,10 @@ dependencies = [
     "numpy",
 ]
 
+[project.urls]
+Homepage = "https://github.com/tnemeth/hike"
+Issues = "https://github.com/tnemeth/hike/issues"
+
 [project.scripts]
 hike = "hike.__main__:main"
 

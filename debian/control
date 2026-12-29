@@ -20,6 +20,9 @@ Build-Depends:
  qt6-svg-plugins <!nocheck>,
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
+Homepage: https://github.com/tnemeth/hike
+Vcs-Browser: https://github.com/tnemeth/hike
+Vcs-Git: https://github.com/tnemeth/hike.git
 
 Package: hike
 Architecture: all
@@ -33,4 +36,8 @@ Description: draw hiking tracks on an OpenStreetMap map
  point or along the paths of the map. A scanned map image can be laid
  under the map and calibrated to help drawing the track.
  .
- The track is saved in a project folder and exported as a GPX file.
+ Waypoints and points of interest can be named, and a panel shows the
+ elevation profile. The track is saved in a project folder, exported as
+ a GPX file, or imported from one.
+ .
+ The interface is in English and French.
