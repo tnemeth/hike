@@ -289,3 +289,24 @@ def test_load_unreadable_image(window, tmp_path, monkeypatch):
     bad.write_bytes(b"nope")
     assert not window.load_image(str(bad))
     assert warnings
+
+
+##
+#  \brief The calibration residual uses the decimal separator of the language.
+#
+# @param window         main window under test
+# @param image_file     image to load
+# @param language       language of the default QLocale
+# @param residual       expected text of the residual
+#
+@pytest.mark.parametrize(("language", "residual"), [("en", "0.0 m"), ("fr", "0,0 m")])
+def test_residual_follows_the_language(window, image_file, language, residual):
+    window.load_image(str(image_file))
+    calibrate(window)
+    previous = QtCore.QLocale()
+    QtCore.QLocale.setDefault(QtCore.QLocale(language))
+    try:
+        window.image_panel.refresh()
+        assert window.image_panel.fit_label.text().endswith(residual)
+    finally:
+        QtCore.QLocale.setDefault(previous)

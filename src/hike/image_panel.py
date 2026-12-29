@@ -224,8 +224,8 @@ class ImagePanel(QtWidgets.QDockWidget):
         if not underlay.is_calibrated():
             return self.tr("Add at least two pairs to calibrate the image.")
         kind = self.tr("similarity") if count == 2 else self.tr("affine")
-        text = self.tr("{0} pairs, {1} fit, residual {2:.1f} m").format(
-            count, kind, underlay.residual_metres()
+        text = self.tr("{0} pairs, {1} fit, residual {2} m").format(
+            count, kind, QtCore.QLocale().toString(float(underlay.residual_metres()), "f", 1)
         )
         if underlay.is_retouched():
             text += "\n" + self.tr(

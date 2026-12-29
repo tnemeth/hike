@@ -169,8 +169,8 @@
     </message>
     <message>
         <location filename="../image_panel.py" line="227" />
-        <source>{0} pairs, {1} fit, residual {2:.1f} m</source>
-        <translation>{0} paires, calage {1}, écart résiduel {2:.1f} m</translation>
+        <source>{0} pairs, {1} fit, residual {2} m</source>
+        <translation>{0} paires, calage {1}, écart résiduel {2} m</translation>
     </message>
     <message>
         <location filename="../image_panel.py" line="231" />
