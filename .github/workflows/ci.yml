@@ -1,0 +1,34 @@
+# Lint, tests and Debian package, with the same script as on a developer's
+# machine. The image follows Debian testing, hence the weekly run.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Debian testing image
+        run: tools/docker.sh build
+      - name: Lint
+        run: tools/docker.sh lint
+      - name: Compile the translations
+        run: tools/docker.sh tr
+      - name: Tests with PyQt6 and PyQt5
+        run: tools/docker.sh test
+      - name: Build and install the Debian package
+        run: tools/docker.sh deb
